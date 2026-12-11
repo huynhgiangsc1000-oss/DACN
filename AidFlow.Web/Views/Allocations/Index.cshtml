@@ -1,0 +1,73 @@
+@model List<AidFlow.Web.Models.Entities.ReliefRequest>
+@{
+    ViewData["Title"] = "Điều phối và phân bổ";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h2 class="mb-1">Điều phối &amp; phân bổ hàng cứu trợ</h2>
+        <p class="text-muted mb-0">Chỉ yêu cầu đã phê duyệt hoặc đang được phân bổ được hiển thị (QĐ03).</p>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Mã yêu cầu</th>
+                    <th>Khu vực</th>
+                    <th>Ưu tiên</th>
+                    <th>Nhu cầu đã xác minh</th>
+                    <th>Trạng thái</th>
+                    <th>Phương án</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+            @if (Model.Count == 0)
+            {
+                <tr><td colspan="7" class="text-center text-muted py-4">Không có yêu cầu đủ điều kiện phân bổ.</td></tr>
+            }
+            else
+            {
+                @foreach (var request in Model)
+                {
+                    <tr>
+                        <td><strong>@request.RequestCode</strong><br /><small class="text-muted">@request.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small></td>
+                        <td>@request.Area.AreaName, @request.Area.Province</td>
+                        <td><span class="badge @(request.UrgencyLevel >= 4 ? "bg-danger" : request.UrgencyLevel == 3 ? "bg-warning text-dark" : "bg-secondary")">Mức @request.UrgencyLevel</span></td>
+                        <td>
+                            @foreach (var item in request.ReliefRequestItems)
+                            {
+                                <div>@item.SupplyItem.ItemName: <strong>@(item.VerifiedQty ?? 0)</strong> @item.SupplyItem.Unit</div>
+                            }
+                        </td>
+                        <td><span class="badge @(request.Status == "APPROVED" ? "bg-success" : "bg-primary")">@request.Status</span></td>
+                        <td>
+                            @foreach (var plan in request.AllocationPlans.OrderByDescending(a => a.CreatedAt))
+                            {
+                                <div class="mb-1">
+                                    <code>@plan.AllocationCode</code>
+                                    <span class="badge bg-secondary">@plan.Status</span>
+                                    @if (plan.Status == "CONFIRMED" && !plan.StockIssueVouchers.Any())
+                                    {
+                                        <form asp-action="Cancel" method="post" class="d-inline-flex ms-1">
+                                            <input type="hidden" name="id" value="@plan.AllocationId" />
+                                            <input name="reason" value="Điều chỉnh phương án phân bổ" class="form-control form-control-sm me-1" required maxlength="500" aria-label="Lý do hủy giữ chỗ" />
+                                            <button type="submit" class="btn btn-sm btn-outline-danger">Hủy giữ chỗ</button>
+                                        </form>
+                                    }
+                                </div>
+                            }
+                        </td>
+                        <td class="text-end">
+                            <a asp-action="Create" asp-route-requestId="@request.RequestId" class="btn btn-sm btn-primary">Lập phương án</a>
+                        </td>
+                    </tr>
+                }
+            }
+            </tbody>
+        </table>
+    </div>
+</div>

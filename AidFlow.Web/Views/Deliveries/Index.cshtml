@@ -1,0 +1,95 @@
+@model AidFlow.Web.Models.ViewModels.DeliveryIndexViewModel
+@{
+    ViewData["Title"] = "Giao hàng và bàn giao";
+    var canManageDelivery = User.IsInRole("DELIVERY") || User.IsInRole("ADMIN");
+    var isRequester = User.IsInRole("REQUESTER") && !User.IsInRole("ADMIN");
+}
+
+<div class="mb-3">
+    <h2 class="mb-1">Vận chuyển &amp; bàn giao</h2>
+    <p class="text-muted mb-0">Theo dõi tiến độ giao và xác nhận số lượng thực nhận.</p>
+</div>
+
+@if (canManageDelivery && Model.AvailableVouchers.Count > 0)
+{
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white"><strong>Phiếu xuất sẵn sàng giao</strong></div>
+        <div class="list-group list-group-flush">
+            @foreach (var voucher in Model.AvailableVouchers)
+            {
+                <form asp-action="Create" method="post" class="list-group-item d-flex justify-content-between align-items-center">
+                    <input type="hidden" name="voucherId" value="@voucher.VoucherId" />
+                    <span>@voucher.VoucherCode · @voucher.Warehouse.WarehouseName · Yêu cầu @voucher.Allocation.Request.RequestCode</span>
+                    <button class="btn btn-sm btn-primary" type="submit">Nhận giao</button>
+                </form>
+            }
+        </div>
+    </div>
+}
+
+<div class="card shadow-sm">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Mã giao</th>
+                    <th>Yêu cầu</th>
+                    @if (!isRequester) { <th>Nhân viên giao</th> }
+                    <th>Phiếu xuất / kho</th>
+                    <th>Trạng thái</th>
+                    <th>Mặt hàng</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+            @if (Model.Deliveries.Count == 0)
+            {
+                <tr><td colspan="7" class="text-center text-muted py-4">Chưa có đơn giao hàng.</td></tr>
+            }
+            else
+            {
+                @foreach (var delivery in Model.Deliveries)
+                {
+                    <tr>
+                        <td>
+                            <strong>@delivery.DeliveryCode</strong><br />
+                            <small class="text-muted">@delivery.AssignedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small>
+                            <div class="d-none delivery-qr-value">@delivery.QrcodeValue</div>
+                        </td>
+                        <td>@delivery.Request.RequestCode<br /><small>@delivery.Request.AddressDetail</small></td>
+                        @if (!isRequester) { <td>@delivery.DeliveryStaff.FullName</td> }
+                        <td>@delivery.Voucher.VoucherCode<br /><small>@delivery.Voucher.Warehouse.WarehouseName</small></td>
+                        <td>
+                            <span class="badge @(delivery.Status == "DELIVERED" ? "bg-success" : delivery.Status == "FAILED" ? "bg-danger" : "bg-warning text-dark")">@delivery.Status</span>
+                            @if (delivery.FailureOrPartialReason is not null)
+                            {
+                                <div class="small text-muted">@delivery.FailureOrPartialReason</div>
+                            }
+                            @if (delivery.ConfirmedByRequester)
+                            {
+                                <div class="small text-success">Đã xác nhận bàn giao</div>
+                            }
+                        </td>
+                        <td>
+                            @foreach (var item in delivery.DeliveryItems)
+                            {
+                                <div>@item.SupplyItem.ItemName: @item.DeliveredQty / @item.IssuedQty @item.SupplyItem.Unit</div>
+                            }
+                        </td>
+                        <td class="text-end text-nowrap">
+                            @if (canManageDelivery && !delivery.ConfirmedByRequester && delivery.Status is "ASSIGNED" or "IN_TRANSIT")
+                            {
+                                <a asp-action="Update" asp-route-id="@delivery.DeliveryOrderId" class="btn btn-sm btn-outline-primary">Cập nhật</a>
+                            }
+                            @if (isRequester && !delivery.ConfirmedByRequester && delivery.Status is "DELIVERED" or "PARTIAL" or "FAILED")
+                            {
+                                <a asp-action="Handover" asp-route-id="@delivery.DeliveryOrderId" class="btn btn-sm btn-success">Xác nhận nhận hàng</a>
+                            }
+                        </td>
+                    </tr>
+                }
+            }
+            </tbody>
+        </table>
+    </div>
+</div>

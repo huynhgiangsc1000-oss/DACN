@@ -1,0 +1,186 @@
+@model AidFlow.Web.Models.ViewModels.InventoryIndexViewModel
+@{
+    ViewData["Title"] = "Quản lý Kho & Lô hàng";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">Quản lý Kho &amp; Tồn kho theo lô (FEFO)</h2>
+    <div class="d-flex gap-2">
+        <a asp-action="Import" class="btn btn-success">+ Nhập kho</a>
+        <a asp-action="Transactions" class="btn btn-outline-primary">Lịch sử giao dịch kho</a>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card border-danger h-100">
+            <div class="card-body d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small">Mặt hàng tồn kho thấp (&le; MinStock)</div>
+                    <div class="fs-3 fw-bold text-danger">@Model.LowStockCount</div>
+                </div>
+                <a asp-action="Index" asp-route-alertFilter="LOW_STOCK" class="btn btn-sm btn-outline-danger">Lọc</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-warning h-100">
+            <div class="card-body d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small">Lô sắp hết hạn (&le; 30 ngày)</div>
+                    <div class="fs-3 fw-bold text-warning">@Model.ExpiringSoonCount</div>
+                </div>
+                <a asp-action="Index" asp-route-alertFilter="EXPIRING" class="btn btn-sm btn-outline-warning">Lọc</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-dark h-100">
+            <div class="card-body d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small">Lô đã quá hạn nhưng còn khả dụng</div>
+                    <div class="fs-3 fw-bold text-dark">@Model.ExpiredBatchCount</div>
+                </div>
+                <a asp-action="Index" asp-route-alertFilter="EXPIRING" class="btn btn-sm btn-outline-dark">Kiểm tra</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<form method="get" class="card card-body mb-4 shadow-sm">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-4">
+            <label class="form-label small">Kho</label>
+            <select name="warehouseId" asp-items="Model.Warehouses" class="form-select">
+                <option value="">-- Tất cả kho --</option>
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small">Mặt hàng</label>
+            <select name="supplyItemId" asp-items="Model.SupplyItems" class="form-select">
+                <option value="">-- Tất cả mặt hàng --</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small">Cảnh báo</label>
+            <select name="alertFilter" class="form-select">
+                <option value="">-- Tất cả --</option>
+                <option value="LOW_STOCK" selected="@(Model.AlertFilter == "LOW_STOCK")">Tồn thấp</option>
+                <option value="EXPIRING" selected="@(Model.AlertFilter == "EXPIRING")">Sắp / Đã hết hạn</option>
+            </select>
+        </div>
+        <div class="col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-outline-primary w-100">Lọc</button>
+            <a asp-action="Index" class="btn btn-outline-secondary">Đặt lại</a>
+        </div>
+    </div>
+</form>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-semibold">Tổng hợp tồn kho theo kho &amp; mặt hàng (vw_AvailableInventoryByWarehouse)</div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Kho</th>
+                    <th>Mã hàng</th>
+                    <th>Tên mặt hàng</th>
+                    <th class="text-end">Định mức tối thiểu</th>
+                    <th class="text-end">Thực tồn</th>
+                    <th class="text-end">Giữ chỗ</th>
+                    <th class="text-end">Hỏng</th>
+                    <th class="text-end">Hết hạn</th>
+                    <th class="text-end">Khả dụng</th>
+                    <th>Trạng thái</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in Model.SummaryRows)
+                {
+                    <tr class="@(row.IsLowStock ? "table-danger" : "")">
+                        <td>@row.WarehouseName</td>
+                        <td><code>@row.ItemCode</code></td>
+                        <td>@row.ItemName <small class="text-muted">(@row.Unit)</small></td>
+                        <td class="text-end">@row.MinStockAlert</td>
+                        <td class="text-end">@row.TotalOnHand</td>
+                        <td class="text-end">@row.TotalReserved</td>
+                        <td class="text-end text-danger">@row.TotalDamaged</td>
+                        <td class="text-end text-warning">@row.TotalExpired</td>
+                        <td class="text-end fw-bold text-success">@row.TotalAvailable</td>
+                        <td>
+                            @if (row.IsLowStock)
+                            {
+                                <span class="badge bg-danger">Tồn kho thấp</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-success-subtle text-success">Đủ ngưỡng</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white fw-semibold">Chi tiết từng lô hàng (Sắp xếp theo hạn sử dụng tăng dần - FEFO)</div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Mã lô</th>
+                    <th>Kho</th>
+                    <th>Mặt hàng</th>
+                    <th>Ngày nhập</th>
+                    <th>Hạn sử dụng</th>
+                    <th class="text-end">Thực tồn</th>
+                    <th class="text-end">Giữ chỗ</th>
+                    <th class="text-end">Hỏng / Hết hạn</th>
+                    <th class="text-end">Khả dụng</th>
+                    <th class="text-end">Thao tác</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.Batches.Count == 0)
+                {
+                    <tr><td colspan="10" class="text-center text-muted py-4">Không có lô hàng nào phù hợp.</td></tr>
+                }
+                else
+                {
+                    @foreach (var b in Model.Batches)
+                    {
+                        var rowClass = b.IsExpired ? "table-danger" : b.IsExpiringSoon ? "table-warning" : "";
+                        <tr class="@rowClass">
+                            <td><code>@b.BatchCode</code></td>
+                            <td>@b.WarehouseName</td>
+                            <td>@b.ItemName <small class="text-muted">(@b.Unit)</small></td>
+                            <td>@b.ReceivedDate.ToString("dd/MM/yyyy")</td>
+                            <td>
+                                @(b.ExpiryDate?.ToString("dd/MM/yyyy") ?? "-")
+                                @if (b.IsExpired)
+                                {
+                                    <span class="badge bg-danger ms-1">Đã quá hạn</span>
+                                }
+                                else if (b.IsExpiringSoon)
+                                {
+                                    <span class="badge bg-warning text-dark ms-1">Sắp hết hạn</span>
+                                }
+                            </td>
+                            <td class="text-end">@b.OnHandQty</td>
+                            <td class="text-end">@b.ReservedQty</td>
+                            <td class="text-end">@b.DamagedQty / @b.ExpiredQty</td>
+                            <td class="text-end fw-bold text-success">@b.AvailableQty</td>
+                            <td class="text-end text-nowrap">
+                                <a asp-action="Import" asp-route-batchId="@b.BatchId" class="btn btn-sm btn-outline-success">+ Nhập</a>
+                                <a asp-action="Adjust" asp-route-id="@b.BatchId" class="btn btn-sm btn-outline-primary">Kiểm kê</a>
+                                <a asp-action="MarkStatus" asp-route-id="@b.BatchId" asp-route-type="@(b.IsExpired ? "MARK_EXPIRED" : "MARK_DAMAGED")" class="btn btn-sm btn-outline-danger">Hỏng/Hết hạn</a>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

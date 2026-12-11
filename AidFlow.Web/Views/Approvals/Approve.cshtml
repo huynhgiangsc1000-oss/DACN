@@ -1,0 +1,119 @@
+@model AidFlow.Web.Models.ViewModels.ApproveRequestViewModel
+@using AidFlow.Web.Helpers
+@{
+    var r = Model.Request!;
+    ViewData["Title"] = $"Phê duyệt {r.RequestCode}";
+    var urg = ReliefStatusHelper.GetUrgencyDisplay(r.UrgencyLevel);
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">Phê duyệt yêu cầu <code>@r.RequestCode</code> <span class="badge @urg.BadgeClass ms-2">@urg.Label</span></h2>
+    <a asp-action="Index" class="btn btn-outline-secondary">Quay lại hàng chờ</a>
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-md-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white fw-semibold">Thông tin yêu cầu</div>
+            <div class="card-body">
+                <p class="mb-1"><strong>Khu vực:</strong> @r.Area.AreaName (@r.Area.Province)</p>
+                <p class="mb-1"><strong>Địa chỉ:</strong> @r.AddressDetail</p>
+                <p class="mb-1"><strong>Liên hệ:</strong> @r.ContactName (@r.ContactPhone)</p>
+                <p class="mb-1"><strong>Thiên tai:</strong> @r.DisasterType · <strong>Số người:</strong> @r.AffectedPeopleCount</p>
+                <p class="mb-0"><strong>Mô tả:</strong> @r.Description</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white fw-semibold">Kết quả xác minh mới nhất</div>
+            <div class="card-body">
+                @if (Model.LatestVerification is not null)
+                {
+                    <p class="mb-1"><strong>Nhân viên:</strong> @Model.LatestVerification.Verifier.FullName</p>
+                    <p class="mb-1"><strong>Kết quả:</strong> @ReliefStatusHelper.GetVerificationResultLabel(Model.LatestVerification.VerificationResult)</p>
+                    <p class="mb-1"><strong>Đề xuất ưu tiên:</strong> Mức @Model.LatestVerification.SuggestedPriority</p>
+                    <p class="mb-1"><strong>Thời gian:</strong> @Model.LatestVerification.VerifiedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</p>
+                    <p class="mb-0"><strong>Ghi chú:</strong> @Model.LatestVerification.Notes</p>
+                }
+                else
+                {
+                    <p class="text-muted mb-0">Chưa có thông tin xác minh.</p>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-semibold">Đối chiếu nhu cầu đã xác minh với tồn kho khả dụng</div>
+    <div class="table-responsive">
+        <table class="table table-bordered align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Mã hàng</th>
+                    <th>Tên mặt hàng</th>
+                    <th>Đơn vị</th>
+                    <th class="text-end">SL yêu cầu</th>
+                    <th class="text-end">SL xác minh</th>
+                    <th class="text-end">Tổng tồn khả dụng toàn hệ thống</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in Model.ItemComparisons)
+                {
+                    var need = item.VerifiedQty ?? item.RequestedQty;
+                    var isShort = item.TotalAvailableInSystem < need;
+                    <tr>
+                        <td><code>@item.ItemCode</code></td>
+                        <td>@item.ItemName</td>
+                        <td>@item.Unit</td>
+                        <td class="text-end">@item.RequestedQty</td>
+                        <td class="text-end fw-semibold">@(item.VerifiedQty?.ToString() ?? "-")</td>
+                        <td class="text-end fw-bold @(isShort ? "text-danger" : "text-success")">
+                            @item.TotalAvailableInSystem
+                            @if (isShort)
+                            {
+                                <span class="badge bg-danger ms-1">Thiếu hàng</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<form asp-action="Approve" method="post" class="card shadow-sm">
+    <div class="card-header bg-white fw-semibold">Quyết định phê duyệt (QĐ04)</div>
+    <div class="card-body">
+        <input type="hidden" asp-for="RequestId" />
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
+
+        <div class="mb-3">
+            <label asp-for="Decision" class="form-label"></label>
+            <select asp-for="Decision" class="form-select">
+                <option value="APPROVED">APPROVED - Phê duyệt đưa vào phân bổ (QĐ03)</option>
+                <option value="NEED_MORE_INFO">NEED_MORE_INFO - Yêu cầu bổ sung thêm thông tin</option>
+                <option value="REJECTED">REJECTED - Từ chối yêu cầu</option>
+            </select>
+            <span asp-validation-for="Decision" class="text-danger small"></span>
+        </div>
+
+        <div class="mb-3">
+            <label asp-for="Reason" class="form-label"></label>
+            <textarea asp-for="Reason" rows="3" class="form-control" placeholder="Nhập lý do phê duyệt, từ chối hoặc yêu cầu bổ sung (bắt buộc)..."></textarea>
+            <span asp-validation-for="Reason" class="text-danger small"></span>
+        </div>
+
+        <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-success">Xác nhận quyết định</button>
+            <a asp-action="Index" class="btn btn-outline-secondary">Hủy</a>
+        </div>
+    </div>
+</form>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

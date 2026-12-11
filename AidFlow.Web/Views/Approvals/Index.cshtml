@@ -1,0 +1,96 @@
+@model AidFlow.Web.Models.ViewModels.ApprovalQueueViewModel
+@using AidFlow.Web.Helpers
+@{
+    ViewData["Title"] = "Phê duyệt yêu cầu";
+}
+
+<h2 class="mb-3">Phân hệ Phê duyệt yêu cầu cứu trợ</h2>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-semibold">
+        Yêu cầu đã xác minh chờ phê duyệt (@Model.VerifiedRequests.Count)
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Mã yêu cầu</th>
+                    <th>Khu vực</th>
+                    <th>Thiên tai</th>
+                    <th>Số người</th>
+                    <th>Mức ưu tiên</th>
+                    <th>Ngày gửi</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.VerifiedRequests.Count == 0)
+                {
+                    <tr>
+                        <td colspan="7" class="text-center text-muted py-4">Không có yêu cầu nào đang chờ phê duyệt.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var r in Model.VerifiedRequests)
+                    {
+                        var urg = ReliefStatusHelper.GetUrgencyDisplay(r.UrgencyLevel);
+                        <tr>
+                            <td>
+                                <a asp-controller="ReliefRequests" asp-action="Details" asp-route-id="@r.RequestId" class="fw-semibold text-decoration-none">@r.RequestCode</a>
+                                @if (r.IsPotentialDuplicate)
+                                {
+                                    <div><span class="badge bg-warning text-dark">Nghi trùng lặp</span></div>
+                                }
+                            </td>
+                            <td>@r.Area.AreaName (@r.Area.Province)</td>
+                            <td>@r.DisasterType</td>
+                            <td>@r.AffectedPeopleCount</td>
+                            <td><span class="badge @urg.BadgeClass">@urg.Label</span></td>
+                            <td><small>@r.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small></td>
+                            <td class="text-end">
+                                <a asp-action="Approve" asp-route-id="@r.RequestId" class="btn btn-sm btn-success">Xem &amp; Phê duyệt</a>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white fw-semibold">Lịch sử phê duyệt gần đây (QĐ04)</div>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Mã yêu cầu</th>
+                    <th>Người phê duyệt</th>
+                    <th>Quyết định</th>
+                    <th>Lý do</th>
+                    <th>Thời gian</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.RecentApprovals.Count == 0)
+                {
+                    <tr><td colspan="5" class="text-center text-muted py-3">Chưa có quyết định phê duyệt nào.</td></tr>
+                }
+                else
+                {
+                    @foreach (var a in Model.RecentApprovals)
+                    {
+                        <tr>
+                            <td><a asp-controller="ReliefRequests" asp-action="Details" asp-route-id="@a.RequestId">@a.Request.RequestCode</a></td>
+                            <td>@a.Approver.FullName</td>
+                            <td>@ReliefStatusHelper.GetApprovalDecisionLabel(a.Decision)</td>
+                            <td>@a.Reason</td>
+                            <td><small>@a.ApprovedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small></td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

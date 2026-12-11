@@ -1,0 +1,73 @@
+@model IReadOnlyList<AidFlow.Web.Models.ViewModels.WarehouseListRowViewModel>
+@{
+    ViewData["Title"] = "Danh sách kho";
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h2 class="mb-1">Danh sách kho</h2>
+        <p class="text-muted mb-0">Quản lý địa điểm lưu trữ; kho đã có giao dịch được ngừng hoạt động thay vì xóa.</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a asp-controller="Inventory" asp-action="Index" class="btn btn-outline-primary">Tồn kho chi tiết</a>
+        <a asp-controller="SupplyItems" asp-action="Index" class="btn btn-outline-secondary">Danh mục hàng hóa</a>
+        <a asp-action="Create" class="btn btn-primary">+ Thêm kho</a>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Mã kho</th>
+                    <th>Tên kho / Địa chỉ</th>
+                    <th>Khu vực</th>
+                    <th>Người quản lý</th>
+                    <th class="text-center">Mặt hàng có tồn</th>
+                    <th class="text-center">Mặt hàng khả dụng</th>
+                    <th class="text-center">Số lô</th>
+                    <th>Trạng thái</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.Count == 0)
+                {
+                    <tr><td colspan="9" class="text-center text-muted py-4">Chưa có kho nào được khai báo.</td></tr>
+                }
+                else
+                {
+                    @foreach (var warehouse in Model)
+                    {
+                        <tr>
+                            <td><code>@warehouse.WarehouseCode</code></td>
+                            <td>
+                                <div class="fw-semibold">@warehouse.WarehouseName</div>
+                                <small class="text-muted">@warehouse.Address</small>
+                            </td>
+                            <td>@warehouse.AreaName</td>
+                            <td>@(warehouse.ManagerName ?? "Chưa phân công")</td>
+                            <td class="text-center">@warehouse.ItemCount</td>
+                            <td class="text-center">@warehouse.AvailableItemCount</td>
+                            <td class="text-center">@warehouse.BatchCount</td>
+                            <td>
+                                @if (warehouse.IsActive)
+                                {
+                                    <span class="badge bg-success">Đang hoạt động</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary">Ngừng hoạt động</span>
+                                }
+                            </td>
+                            <td class="text-end">
+                                <a asp-action="Edit" asp-route-id="@warehouse.WarehouseId" class="btn btn-sm btn-outline-primary">Sửa</a>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

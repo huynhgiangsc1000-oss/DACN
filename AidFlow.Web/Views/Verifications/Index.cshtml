@@ -1,0 +1,101 @@
+@model AidFlow.Web.Models.ViewModels.VerificationQueueViewModel
+@using AidFlow.Web.Helpers
+@{
+    ViewData["Title"] = "Hàng chờ xác minh";
+}
+
+<h2 class="mb-3">Phân hệ Xác minh yêu cầu cứu trợ</h2>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-semibold">
+        Yêu cầu chờ xác minh / Cần bổ sung (@Model.PendingRequests.Count)
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Mã yêu cầu</th>
+                    <th>Khu vực</th>
+                    <th>Thiên tai</th>
+                    <th>Số người</th>
+                    <th>Ưu tiên</th>
+                    <th>Trạng thái</th>
+                    <th>Ngày gửi</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.PendingRequests.Count == 0)
+                {
+                    <tr>
+                        <td colspan="8" class="text-center text-muted py-4">Không có yêu cầu nào đang chờ xác minh.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var r in Model.PendingRequests)
+                    {
+                        var st = ReliefStatusHelper.GetStatusDisplay(r.Status);
+                        var urg = ReliefStatusHelper.GetUrgencyDisplay(r.UrgencyLevel);
+                        <tr>
+                            <td>
+                                <a asp-controller="ReliefRequests" asp-action="Details" asp-route-id="@r.RequestId" class="fw-semibold text-decoration-none">@r.RequestCode</a>
+                                @if (r.IsPotentialDuplicate)
+                                {
+                                    <div><span class="badge bg-warning text-dark">Nghi trùng lặp</span></div>
+                                }
+                            </td>
+                            <td>@r.Area.AreaName (@r.Area.Province)</td>
+                            <td>@r.DisasterType</td>
+                            <td>@r.AffectedPeopleCount</td>
+                            <td><span class="badge @urg.BadgeClass">@urg.Label</span></td>
+                            <td><span class="badge @st.BadgeClass">@st.Label</span></td>
+                            <td><small>@r.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small></td>
+                            <td class="text-end">
+                                <a asp-action="Verify" asp-route-id="@r.RequestId" class="btn btn-sm btn-warning">Xác minh</a>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white fw-semibold">Lịch sử xác minh gần đây</div>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Mã yêu cầu</th>
+                    <th>Nhân viên xác minh</th>
+                    <th>Kết quả</th>
+                    <th>Ưu tiên đề xuất</th>
+                    <th>Ghi chú</th>
+                    <th>Thời gian</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.RecentVerifications.Count == 0)
+                {
+                    <tr><td colspan="6" class="text-center text-muted py-3">Chưa có lịch sử xác minh.</td></tr>
+                }
+                else
+                {
+                    @foreach (var v in Model.RecentVerifications)
+                    {
+                        <tr>
+                            <td><a asp-controller="ReliefRequests" asp-action="Details" asp-route-id="@v.RequestId">@v.Request.RequestCode</a></td>
+                            <td>@v.Verifier.FullName</td>
+                            <td>@ReliefStatusHelper.GetVerificationResultLabel(v.VerificationResult)</td>
+                            <td>Mức @v.SuggestedPriority</td>
+                            <td>@v.Notes</td>
+                            <td><small>@v.VerifiedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small></td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

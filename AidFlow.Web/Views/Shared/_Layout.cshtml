@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - AidFlow</title>
+    <script type="importmap"></script>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/AidFlow.Web.styles.css" asp-append-version="true" />
+</head>
+<body>
+    <header>
+        <nav class="navbar navbar-expand-lg navbar-dark bg-primary border-bottom box-shadow mb-3">
+            <div class="container-fluid">
+                <a class="navbar-brand fw-bold" asp-controller="Home" asp-action="Index">AidFlow</a>
+                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
+                        aria-expanded="false" aria-label="Toggle navigation">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+                <div class="navbar-collapse collapse d-lg-inline-flex justify-content-between">
+                    <ul class="navbar-nav flex-grow-1">
+                        @if (User.Identity?.IsAuthenticated == true)
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link text-white" asp-controller="Home" asp-action="Index">Tổng quan</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link text-white" asp-controller="ReliefRequests" asp-action="Index">Yêu cầu cứu trợ</a>
+                            </li>
+                            @if (User.IsInRole("REQUESTER") || User.IsInRole("ADMIN"))
+                            {
+                                <li class="nav-item">
+                                    <a class="nav-link text-white" asp-controller="ReliefRequests" asp-action="Create">+ Gửi yêu cầu</a>
+                                </li>
+                            }
+                            @if (User.IsInRole("VERIFIER") || User.IsInRole("ADMIN"))
+                            {
+                                <li class="nav-item">
+                                    <a class="nav-link text-white" asp-controller="Verifications" asp-action="Index">Xác minh</a>
+                                </li>
+                            }
+                            @if (User.IsInRole("COORDINATOR") || User.IsInRole("ADMIN"))
+                            {
+                                <li class="nav-item">
+                                    <a class="nav-link text-white" asp-controller="Approvals" asp-action="Index">Phê duyệt</a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link text-white" asp-controller="Allocations" asp-action="Index">Phân bổ</a>
+                                </li>
+                            }
+                            @if (User.IsInRole("COORDINATOR") || User.IsInRole("WAREHOUSE") || User.IsInRole("ADMIN"))
+                            {
+                                <li class="nav-item">
+                                    <a class="nav-link text-white" asp-controller="Discrepancies" asp-action="Index">Đối soát</a>
+                                </li>
+                            }
+                            @if (User.IsInRole("COORDINATOR") || User.IsInRole("WAREHOUSE") || User.IsInRole("ADMIN"))
+                            {
+                                <li class="nav-item">
+                                    <a class="nav-link text-white" asp-controller="Reports" asp-action="Index">Báo cáo</a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link text-white" asp-controller="Reports" asp-action="Map">Bản đồ</a>
+                                </li>
+                            }
+                            @if (User.IsInRole("WAREHOUSE") || User.IsInRole("ADMIN"))
+                            {
+                                <li class="nav-item">
+                                    <a class="nav-link text-white" asp-controller="Inventory" asp-action="Index">Quản lý kho</a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link text-white" asp-controller="Warehouses" asp-action="Index">Danh sách kho</a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link text-white" asp-controller="SupplyItems" asp-action="Index">Danh mục hàng</a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link text-white" asp-controller="StockIssues" asp-action="Index">Xuất kho</a>
+                                </li>
+                            }
+                            @if (User.IsInRole("DELIVERY") || User.IsInRole("REQUESTER") || User.IsInRole("ADMIN"))
+                            {
+                                <li class="nav-item">
+                                    <a class="nav-link text-white" asp-controller="Deliveries" asp-action="Index">Giao hàng</a>
+                                </li>
+                            }
+                        }
+                    </ul>
+                    <ul class="navbar-nav">
+                        @if (User.Identity?.IsAuthenticated == true)
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link text-white" asp-controller="Notifications" asp-action="Index">Thông báo</a>
+                            </li>
+                            <li class="nav-item d-flex align-items-center text-white me-3 small">
+                                @(User.FindFirst("FullName")?.Value ?? User.Identity?.Name)
+                            </li>
+                            <li class="nav-item">
+                                <form asp-controller="Account" asp-action="Logout" method="post" class="d-inline">
+                                    <button type="submit" class="btn btn-outline-light btn-sm">Đăng xuất</button>
+                                </form>
+                            </li>
+                        }
+                        else
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link text-white" asp-controller="Account" asp-action="Login">Đăng nhập</a>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            </div>
+        </nav>
+    </header>
+    <div class="container">
+        <main role="main" class="pb-3">
+            @if (TempData["SuccessMessage"] is string successMsg)
+            {
+                <div class="alert alert-success alert-dismissible fade show" role="alert">
+                    @successMsg
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+            }
+            @if (TempData["ErrorMessage"] is string errorMsg)
+            {
+                <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                    @errorMsg
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+            }
+            @RenderBody()
+        </main>
+    </div>
+
+    <footer class="border-top footer text-muted">
+        <div class="container">
+            &copy; 2026 - Hệ thống điều phối cứu trợ AidFlow
+        </div>
+    </footer>
+    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+        <script>
+            if (window.signalR) {
+                const connection = new signalR.HubConnectionBuilder().withUrl("/notificationsHub").build();
+                connection.on("NotificationReceived", function (notification) {
+                    const alert = document.createElement("div");
+                    alert.className = "alert alert-info alert-dismissible fade show";
+                    const title = document.createElement("strong");
+                    title.textContent = notification.title + ": ";
+                    alert.appendChild(title);
+                    alert.appendChild(document.createTextNode(notification.message));
+                    const close = document.createElement("button");
+                    close.type = "button";
+                    close.className = "btn-close";
+                    close.setAttribute("data-bs-dismiss", "alert");
+                    alert.appendChild(close);
+                    document.querySelector("main").prepend(alert);
+                });
+                connection.start().catch(function (error) { console.error(error.toString()); });
+            }
+        </script>
+    }
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

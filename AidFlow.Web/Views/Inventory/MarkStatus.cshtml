@@ -1,0 +1,51 @@
+@model AidFlow.Web.Models.ViewModels.MarkBatchStatusViewModel
+@{
+    ViewData["Title"] = $"Ghi nhận hỏng / hết hạn {Model.BatchCode}";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">Ghi nhận hàng hư hỏng / hết hạn - Lô <code>@Model.BatchCode</code></h2>
+    <a asp-action="Index" class="btn btn-outline-secondary">Quay lại kho</a>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-body">
+        <div class="alert alert-warning small">
+            <strong>Kho:</strong> @Model.WarehouseName · <strong>Mặt hàng:</strong> @Model.ItemName (@Model.Unit)<br />
+            <strong>Số lượng khả dụng hiện có thể tách:</strong> <span class="fw-bold">@Model.AvailableQty</span> (QĐ08: Hàng hư hỏng hoặc hết hạn sẽ được tách riêng khỏi số lượng sẵn sàng phân bổ).
+        </div>
+
+        <form asp-action="MarkStatus" method="post">
+            <input type="hidden" asp-for="BatchId" />
+            <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
+
+            <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <label asp-for="ActionType" class="form-label"></label>
+                    <select asp-for="ActionType" class="form-select">
+                        <option value="MARK_DAMAGED">MARK_DAMAGED - Hàng bị hư hỏng</option>
+                        <option value="MARK_EXPIRED">MARK_EXPIRED - Hàng hết hạn sử dụng</option>
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label asp-for="Quantity" class="form-label"></label>
+                    <input asp-for="Quantity" type="number" min="1" max="@Model.AvailableQty" class="form-control" />
+                    <span asp-validation-for="Quantity" class="text-danger small"></span>
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label asp-for="Note" class="form-label"></label>
+                <textarea asp-for="Note" rows="3" class="form-control" placeholder="Mô tả tình trạng hư hỏng / quá hạn và hướng xử lý..."></textarea>
+                <span asp-validation-for="Note" class="text-danger small"></span>
+            </div>
+
+            <button type="submit" class="btn btn-danger">Xác nhận ghi nhận</button>
+            <a asp-action="Index" class="btn btn-outline-secondary">Hủy</a>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

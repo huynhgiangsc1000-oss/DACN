@@ -1,0 +1,66 @@
+@model AidFlow.Web.Models.ViewModels.StockIssueIndexViewModel
+@{
+    ViewData["Title"] = "Xuất kho";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h2 class="mb-1">Xuất kho cứu trợ</h2>
+        <p class="text-muted mb-0">Tạo phiếu theo các phương án đã xác nhận, sau đó ghi số lượng xuất thực tế.</p>
+    </div>
+</div>
+
+@if (Model.Allocations.Count == 0)
+{
+    <div class="alert alert-info">Hiện không có phương án phân bổ đang chờ xuất kho.</div>
+}
+else
+{
+    @foreach (var allocation in Model.Allocations)
+    {
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <div>
+                    <strong>@allocation.AllocationCode</strong>
+                    <span class="text-muted ms-2">Yêu cầu @allocation.Request.RequestCode</span>
+                </div>
+                @if (allocation.StockIssueVouchers.Count == 0)
+                {
+                    <form asp-action="CreateVouchers" method="post">
+                        <input type="hidden" name="allocationId" value="@allocation.AllocationId" />
+                        <button class="btn btn-primary btn-sm" type="submit">Tạo phiếu xuất theo kho</button>
+                    </form>
+                }
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-sm mb-2">
+                        <thead><tr><th>Kho</th><th>Mặt hàng</th><th>Lô</th><th class="text-end">Đã phân bổ</th></tr></thead>
+                        <tbody>
+                        @foreach (var item in allocation.AllocationItems)
+                        {
+                            <tr>
+                                <td>@item.Batch.Warehouse.WarehouseName</td>
+                                <td>@item.SupplyItem.ItemName</td>
+                                <td>@item.Batch.BatchCode</td>
+                                <td class="text-end">@item.AllocatedQty @item.SupplyItem.Unit</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+                @if (allocation.StockIssueVouchers.Count > 0)
+                {
+                    <div class="d-flex flex-wrap gap-2">
+                        @foreach (var voucher in allocation.StockIssueVouchers.OrderBy(v => v.Warehouse.WarehouseName))
+                        {
+                            <a asp-action="Voucher" asp-route-id="@voucher.VoucherId" class="btn btn-sm @(voucher.Status == "ISSUED" ? "btn-outline-success" : "btn-outline-primary")">
+                                @voucher.VoucherCode · @voucher.Warehouse.WarehouseName · @voucher.Status
+                            </a>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+}

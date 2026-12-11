@@ -1,0 +1,122 @@
+@model AidFlow.Web.Models.ViewModels.VerifyRequestViewModel
+@using AidFlow.Web.Helpers
+@{
+    var r = Model.Request!;
+    ViewData["Title"] = $"Xác minh {r.RequestCode}";
+    var st = ReliefStatusHelper.GetStatusDisplay(r.Status);
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">Xác minh yêu cầu <code>@r.RequestCode</code> <span class="badge @st.BadgeClass ms-2">@st.Label</span></h2>
+    <a asp-action="Index" class="btn btn-outline-secondary">Quay lại hàng chờ</a>
+</div>
+
+@if (r.IsPotentialDuplicate)
+{
+    <div class="alert alert-warning">
+        <strong>Cảnh báo nghi ngờ trùng lặp:</strong> Trùng khu vực hoặc số điện thoại với yêu cầu
+        @if (r.DuplicateOfRequest is not null)
+        {
+            <a asp-controller="ReliefRequests" asp-action="Details" asp-route-id="@r.DuplicateOfRequestId" target="_blank" class="fw-bold">@r.DuplicateOfRequest.RequestCode</a>
+        }
+    </div>
+}
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-semibold">Thông tin hiện trường từ người gửi</div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-6">
+                <p class="mb-1"><strong>Khu vực:</strong> @r.Area.AreaName (@r.Area.Province)</p>
+                <p class="mb-1"><strong>Địa chỉ:</strong> @r.AddressDetail</p>
+                <p class="mb-1"><strong>Liên hệ:</strong> @r.ContactName (@r.ContactPhone)</p>
+            </div>
+            <div class="col-md-6">
+                <p class="mb-1"><strong>Loại sự cố:</strong> @r.DisasterType</p>
+                <p class="mb-1"><strong>Số người cần hỗ trợ:</strong> @r.AffectedPeopleCount</p>
+                <p class="mb-1"><strong>Mô tả:</strong> @r.Description</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<form asp-action="Verify" method="post" class="card shadow-sm">
+    <div class="card-header bg-white fw-semibold">Cập nhật kết quả xác minh &amp; số lượng thực tế</div>
+    <div class="card-body">
+        <input type="hidden" asp-for="RequestId" />
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
+
+        <h6 class="fw-semibold mb-2">Xác minh số lượng từng mặt hàng</h6>
+        <table class="table table-bordered align-middle mb-4">
+            <thead class="table-light">
+                <tr>
+                    <th>Mã hàng</th>
+                    <th>Tên mặt hàng</th>
+                    <th>Đơn vị</th>
+                    <th class="text-end">SL đề xuất</th>
+                    <th style="width: 180px">SL xác minh thực tế</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (int i = 0; i < Model.Items.Count; i++)
+                {
+                    <tr>
+                        <td>
+                            <code>@Model.Items[i].ItemCode</code>
+                            <input type="hidden" asp-for="Items[i].RequestItemId" />
+                            <input type="hidden" asp-for="Items[i].SupplyItemId" />
+                            <input type="hidden" asp-for="Items[i].ItemCode" />
+                            <input type="hidden" asp-for="Items[i].ItemName" />
+                            <input type="hidden" asp-for="Items[i].Unit" />
+                            <input type="hidden" asp-for="Items[i].RequestedQty" />
+                        </td>
+                        <td>@Model.Items[i].ItemName</td>
+                        <td>@Model.Items[i].Unit</td>
+                        <td class="text-end">@Model.Items[i].RequestedQty</td>
+                        <td>
+                            <input asp-for="Items[i].VerifiedQty" type="number" min="0" class="form-control text-end" />
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label asp-for="VerificationResult" class="form-label"></label>
+                <select asp-for="VerificationResult" class="form-select">
+                    <option value="VALID">VALID - Hợp lệ (Chuyển phê duyệt)</option>
+                    <option value="NEED_MORE_INFO">NEED_MORE_INFO - Yêu cầu bổ sung thông tin</option>
+                    <option value="INVALID">INVALID - Không hợp lệ (Từ chối)</option>
+                </select>
+                <span asp-validation-for="VerificationResult" class="text-danger small"></span>
+            </div>
+
+            <div class="col-md-6">
+                <label asp-for="SuggestedPriority" class="form-label"></label>
+                <select asp-for="SuggestedPriority" class="form-select">
+                    <option value="1">1 - Thấp</option>
+                    <option value="2">2 - Trung bình</option>
+                    <option value="3">3 - Cao</option>
+                    <option value="4">4 - Khẩn cấp</option>
+                </select>
+                <span asp-validation-for="SuggestedPriority" class="text-danger small"></span>
+            </div>
+
+            <div class="col-12">
+                <label asp-for="Notes" class="form-label"></label>
+                <textarea asp-for="Notes" rows="3" class="form-control" placeholder="Ghi rõ kết quả kiểm tra thực địa, lý do điều chỉnh số lượng hoặc đề xuất ưu tiên..."></textarea>
+                <span asp-validation-for="Notes" class="text-danger small"></span>
+            </div>
+        </div>
+
+        <div class="mt-3 d-flex gap-2">
+            <button type="submit" class="btn btn-warning">Lưu kết quả xác minh</button>
+            <a asp-action="Index" class="btn btn-outline-secondary">Hủy</a>
+        </div>
+    </div>
+</form>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

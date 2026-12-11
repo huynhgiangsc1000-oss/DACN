@@ -1,0 +1,129 @@
+@model AidFlow.Web.Models.ViewModels.CreateReliefRequestViewModel
+
+<div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
+
+<div class="row g-3">
+    <div class="col-md-6">
+        <label asp-for="AreaId" class="form-label"></label>
+        <select asp-for="AreaId" asp-items="Model.Areas" class="form-select">
+            <option value="">-- Chọn khu vực --</option>
+        </select>
+        <span asp-validation-for="AreaId" class="text-danger small"></span>
+    </div>
+
+    <div class="col-md-6">
+        <label asp-for="DisasterType" class="form-label"></label>
+        <input asp-for="DisasterType" class="form-control" placeholder="VD: Bão lũ, Sạt lở đất, Hỏa hoạn..." />
+        <span asp-validation-for="DisasterType" class="text-danger small"></span>
+    </div>
+
+    <div class="col-md-4">
+        <label asp-for="ContactName" class="form-label"></label>
+        <input asp-for="ContactName" class="form-control" />
+        <span asp-validation-for="ContactName" class="text-danger small"></span>
+    </div>
+
+    <div class="col-md-4">
+        <label asp-for="ContactPhone" class="form-label"></label>
+        <input asp-for="ContactPhone" class="form-control" placeholder="VD: 0901234567" />
+        <span asp-validation-for="ContactPhone" class="text-danger small"></span>
+    </div>
+
+    <div class="col-md-2">
+        <label asp-for="AffectedPeopleCount" class="form-label"></label>
+        <input asp-for="AffectedPeopleCount" type="number" min="1" class="form-control" />
+        <span asp-validation-for="AffectedPeopleCount" class="text-danger small"></span>
+    </div>
+
+    <div class="col-md-2">
+        <label asp-for="UrgencyLevel" class="form-label"></label>
+        <select asp-for="UrgencyLevel" class="form-select">
+            <option value="1">1 - Thấp</option>
+            <option value="2">2 - Trung bình</option>
+            <option value="3">3 - Cao</option>
+            <option value="4">4 - Khẩn cấp</option>
+        </select>
+    </div>
+
+    <div class="col-12">
+        <label asp-for="AddressDetail" class="form-label"></label>
+        <input asp-for="AddressDetail" class="form-control" placeholder="Thôn/Xóm, số nhà, điểm tập kết..." />
+        <span asp-validation-for="AddressDetail" class="text-danger small"></span>
+    </div>
+
+    <div class="col-12">
+        <label asp-for="Description" class="form-label"></label>
+        <textarea asp-for="Description" rows="3" class="form-control" placeholder="Mô tả cụ thể mức độ thiệt hại, tình trạng giao thông tiếp cận và nhu cầu cấp thiết..."></textarea>
+        <span asp-validation-for="Description" class="text-danger small"></span>
+    </div>
+</div>
+
+<hr class="my-4" />
+
+<div class="d-flex justify-content-between align-items-center mb-1">
+    <div>
+        <h5 class="mb-0">Danh sách mặt hàng cần cứu trợ (QĐ02)</h5>
+        <small class="text-muted">Một yêu cầu có thể chọn nhiều mặt hàng khác nhau — bấm nút <strong>+ Thêm mặt hàng</strong> để thêm dòng.</small>
+    </div>
+    <button type="button" id="add-item-btn" class="btn btn-sm btn-success">+ Thêm mặt hàng</button>
+</div>
+<span asp-validation-for="Items" class="text-danger small d-block mb-2"></span>
+
+<table class="table table-bordered align-middle" id="request-items-table">
+    <thead class="table-light">
+        <tr>
+            <th style="width: 45%">Mặt hàng</th>
+            <th style="width: 20%">Số lượng yêu cầu</th>
+            <th>Ghi chú</th>
+            <th style="width: 70px"></th>
+        </tr>
+    </thead>
+    <tbody>
+        @for (int i = 0; i < Model.Items.Count; i++)
+        {
+            <tr>
+                <td>
+                    <select name="Items[@i].SupplyItemId" class="form-select item-select" required>
+                        <option value="">-- Chọn mặt hàng --</option>
+                        @foreach (var opt in Model.SupplyItems)
+                        {
+                            <option value="@opt.Value" selected="@(Model.Items[i].SupplyItemId.ToString() == opt.Value)">@opt.Text</option>
+                        }
+                    </select>
+                </td>
+                <td>
+                    <input type="number" name="Items[@i].RequestedQty" value="@Model.Items[i].RequestedQty" min="1" class="form-control qty-input" required />
+                </td>
+                <td>
+                    <input type="text" name="Items[@i].Note" value="@Model.Items[i].Note" class="form-control note-input" maxlength="255" placeholder="Ghi chú thêm (nếu có)" />
+                </td>
+                <td class="text-center">
+                    <button type="button" class="btn btn-sm btn-outline-danger remove-item-btn">Xóa</button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<template id="item-row-template">
+    <tr>
+        <td>
+            <select class="form-select item-select" required>
+                <option value="">-- Chọn mặt hàng --</option>
+                @foreach (var opt in Model.SupplyItems)
+                {
+                    <option value="@opt.Value">@opt.Text</option>
+                }
+            </select>
+        </td>
+        <td>
+            <input type="number" value="1" min="1" class="form-control qty-input" required />
+        </td>
+        <td>
+            <input type="text" class="form-control note-input" maxlength="255" placeholder="Ghi chú thêm (nếu có)" />
+        </td>
+        <td class="text-center">
+            <button type="button" class="btn btn-sm btn-outline-danger remove-item-btn">Xóa</button>
+        </td>
+    </tr>
+</template>

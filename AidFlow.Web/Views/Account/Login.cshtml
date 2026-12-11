@@ -1,0 +1,48 @@
+@model AidFlow.Web.Models.ViewModels.LoginViewModel
+@{
+    ViewData["Title"] = "Đăng nhập";
+}
+
+<div class="row justify-content-center mt-4">
+    <div class="col-md-5">
+        <div class="card shadow-sm">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0">Đăng nhập hệ thống AidFlow</h5>
+            </div>
+            <div class="card-body">
+                <form asp-action="Login" method="post">
+                    <input type="hidden" asp-for="ReturnUrl" />
+                    <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
+
+                    <div class="mb-3">
+                        <label asp-for="Username" class="form-label"></label>
+                        <input asp-for="Username" class="form-control" autocomplete="username" placeholder="Nhập tên đăng nhập..." />
+                        <span asp-validation-for="Username" class="text-danger small"></span>
+                    </div>
+
+                    <div class="mb-3">
+                        <label asp-for="Password" class="form-label"></label>
+                        <input asp-for="Password" class="form-control" autocomplete="current-password" placeholder="Nhập mật khẩu..." />
+                        <span asp-validation-for="Password" class="text-danger small"></span>
+                    </div>
+
+                    <div class="form-check mb-3">
+                        <input asp-for="RememberMe" class="form-check-input" />
+                        <label asp-for="RememberMe" class="form-check-label"></label>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100">Đăng nhập</button>
+                </form>
+            </div>
+            <div class="card-footer bg-light small text-muted">
+                <div><strong>Tài khoản mẫu (mật khẩu dev: <code>123456</code>):</strong></div>
+                <div><code>admin</code> (Quản trị) · <code>dieuphoi01</code> (Điều phối) · <code>xacminh01</code> (Xác minh)</div>
+                <div><code>kho01</code> (Thủ kho) · <code>giaohang01</code> (Vận chuyển) · <code>nguoidan01</code> (Người gửi)</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

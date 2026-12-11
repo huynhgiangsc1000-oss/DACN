@@ -1,0 +1,91 @@
+@model IReadOnlyList<AidFlow.Web.Models.ViewModels.SupplyItemListRowViewModel>
+@{
+    ViewData["Title"] = "Danh mục hàng hóa";
+    var keyword = ViewData["Keyword"] as string;
+    var includeInactive = ViewData["IncludeInactive"] as bool? ?? true;
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h2 class="mb-1">Danh mục hàng cứu trợ</h2>
+        <p class="text-muted mb-0">Thiết lập đơn vị tính, hạn sử dụng và ngưỡng cảnh báo tồn kho.</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a asp-controller="Warehouses" asp-action="Index" class="btn btn-outline-secondary">Danh sách kho</a>
+        <a asp-action="Create" class="btn btn-primary">+ Thêm mặt hàng</a>
+    </div>
+</div>
+
+<form method="get" class="card card-body mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-7">
+            <label for="keyword" class="form-label">Tìm theo mã hoặc tên mặt hàng</label>
+            <input id="keyword" name="keyword" value="@keyword" class="form-control" />
+        </div>
+        <div class="col-md-3">
+            <label for="includeInactive" class="form-label">Trạng thái</label>
+            <select id="includeInactive" name="includeInactive" class="form-select">
+                <option value="true" selected="@(includeInactive)">Tất cả mặt hàng</option>
+                <option value="false" selected="@(!includeInactive)">Chỉ đang kinh doanh</option>
+            </select>
+        </div>
+        <div class="col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-outline-primary w-100">Lọc</button>
+            <a asp-action="Index" class="btn btn-outline-secondary">Xóa</a>
+        </div>
+    </div>
+</form>
+
+<div class="card shadow-sm">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Mã hàng</th>
+                    <th>Tên mặt hàng</th>
+                    <th>Nhóm hàng</th>
+                    <th>Đơn vị</th>
+                    <th class="text-end">Cảnh báo tồn thấp</th>
+                    <th>Hạn sử dụng</th>
+                    <th class="text-center">Số lô</th>
+                    <th>Trạng thái</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.Count == 0)
+                {
+                    <tr><td colspan="9" class="text-center text-muted py-4">Không tìm thấy mặt hàng.</td></tr>
+                }
+                else
+                {
+                    @foreach (var item in Model)
+                    {
+                        <tr>
+                            <td><code>@item.ItemCode</code></td>
+                            <td class="fw-semibold">@item.ItemName</td>
+                            <td>@item.CategoryName</td>
+                            <td>@item.Unit</td>
+                            <td class="text-end">@item.MinStockAlert</td>
+                            <td>@(item.HasExpiryDate ? "Có" : "Không")</td>
+                            <td class="text-center">@item.BatchCount</td>
+                            <td>
+                                @if (item.IsActive)
+                                {
+                                    <span class="badge bg-success">Đang kinh doanh</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary">Ngừng kinh doanh</span>
+                                }
+                            </td>
+                            <td class="text-end">
+                                <a asp-action="Edit" asp-route-id="@item.SupplyItemId" class="btn btn-sm btn-outline-primary">Sửa</a>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

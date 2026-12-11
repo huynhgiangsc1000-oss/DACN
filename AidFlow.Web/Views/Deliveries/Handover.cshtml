@@ -1,0 +1,58 @@
+@model AidFlow.Web.Models.ViewModels.ConfirmHandoverViewModel
+@{
+    ViewData["Title"] = "Xác nhận bàn giao";
+}
+
+<a asp-action="Index" class="btn btn-outline-secondary btn-sm">← Đơn giao của tôi</a>
+<div class="d-flex justify-content-between align-items-start mt-3 mb-3">
+    <div>
+        <h2 class="mb-1">Xác nhận bàn giao @Model.Delivery.DeliveryCode</h2>
+        <div class="text-muted">Yêu cầu @Model.Delivery.Request.RequestCode · Trạng thái @Model.Delivery.Status</div>
+    </div>
+    <div id="delivery-qr" class="bg-white p-2 border rounded"></div>
+</div>
+
+<form asp-action="Handover" method="post">
+    <input asp-for="DeliveryOrderId" type="hidden" />
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+    <div class="alert alert-info">Nhập số lượng thực nhận cho từng mặt hàng. Chênh lệch hoặc hàng hỏng sẽ được lập biên bản đối soát.</div>
+    <div class="card shadow-sm mb-3">
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead class="table-light"><tr><th>Mặt hàng</th><th class="text-end">Đã xuất</th><th class="text-end">Nhân viên báo giao</th><th style="width: 200px">Thực nhận</th></tr></thead>
+                <tbody>
+                @for (var i = 0; i < Model.Items.Count; i++)
+                {
+                    <tr>
+                        <td>
+                            @Model.Items[i].ItemName
+                            <input asp-for="Items[i].DeliveryItemId" type="hidden" />
+                        </td>
+                        <td class="text-end">@Model.Items[i].IssuedQty @Model.Items[i].Unit</td>
+                        <td class="text-end">@Model.Items[i].DeliveredQty @Model.Items[i].Unit</td>
+                        <td><input asp-for="Items[i].ReceivedQty" class="form-control" min="0" /></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="mb-3">
+        <label asp-for="Reason" class="form-label">Ghi chú / nguyên nhân chênh lệch (nếu có)</label>
+        <textarea asp-for="Reason" class="form-control" rows="3"></textarea>
+        <span asp-validation-for="Reason" class="text-danger"></span>
+    </div>
+    <button type="submit" class="btn btn-success">Xác nhận đã nhận hàng</button>
+</form>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script>
+        new QRCode(document.getElementById("delivery-qr"), {
+            text: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Delivery.QrcodeValue ?? Model.Delivery.DeliveryCode)),
+            width: 120,
+            height: 120
+        });
+    </script>
+}

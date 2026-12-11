@@ -1,0 +1,99 @@
+@model AidFlow.Web.Models.ViewModels.ReliefRequestListFilterViewModel
+@using AidFlow.Web.Helpers
+@{
+    ViewData["Title"] = "Yêu cầu cứu trợ";
+    var canCreate = User.IsInRole("REQUESTER") || User.IsInRole("ADMIN");
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">Danh sách yêu cầu cứu trợ</h2>
+    @if (canCreate)
+    {
+        <a asp-action="Create" class="btn btn-primary">+ Gửi yêu cầu cứu trợ</a>
+    }
+</div>
+
+<form method="get" class="card card-body mb-4 shadow-sm">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-4">
+            <label class="form-label small">Tìm theo mã / người liên hệ / SĐT / sự cố</label>
+            <input type="text" name="keyword" value="@Model.Keyword" class="form-control" placeholder="VD: REQ-..., 090..., Bão lũ" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small">Trạng thái</label>
+            <select name="status" class="form-select">
+                <option value="">-- Tất cả --</option>
+                @foreach (var st in new[] { "PENDING_VERIFICATION", "NEED_MORE_INFO", "VERIFIED", "APPROVED", "REJECTED", "ALLOCATED", "DELIVERING", "PARTIAL_DELIVERED", "COMPLETED" })
+                {
+                    var label = ReliefStatusHelper.GetStatusDisplay(st).Label;
+                    <option value="@st" selected="@(Model.Status == st)">@label</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" id="dupCheck" name="onlyPotentialDuplicate" value="true" checked="@Model.OnlyPotentialDuplicate" />
+                <label class="form-check-label" for="dupCheck">Chỉ hiện nghi ngờ trùng lặp</label>
+            </div>
+        </div>
+        <div class="col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-outline-primary w-100">Lọc</button>
+            <a asp-action="Index" class="btn btn-outline-secondary">Đặt lại</a>
+        </div>
+    </div>
+</form>
+
+<div class="card shadow-sm">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Mã yêu cầu</th>
+                    <th>Khu vực</th>
+                    <th>Sự cố</th>
+                    <th>Liên hệ</th>
+                    <th class="text-end">Số người</th>
+                    <th>Mức ưu tiên</th>
+                    <th>Trạng thái</th>
+                    <th>Ngày tạo</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.Requests.Count == 0)
+                {
+                    <tr>
+                        <td colspan="9" class="text-center text-muted py-4">Chưa có yêu cầu cứu trợ nào phù hợp.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var r in Model.Requests)
+                    {
+                        var st = ReliefStatusHelper.GetStatusDisplay(r.Status);
+                        var urg = ReliefStatusHelper.GetUrgencyDisplay(r.UrgencyLevel);
+                        <tr>
+                            <td>
+                                <a asp-action="Details" asp-route-id="@r.RequestId" class="fw-semibold text-decoration-none">@r.RequestCode</a>
+                                @if (r.IsPotentialDuplicate)
+                                {
+                                    <div><span class="badge bg-warning text-dark">Nghi trùng lặp</span></div>
+                                }
+                            </td>
+                            <td>@r.Area.AreaName<br /><small class="text-muted">@r.Area.Province</small></td>
+                            <td>@r.DisasterType</td>
+                            <td>@r.ContactName<br /><small class="text-muted">@r.ContactPhone</small></td>
+                            <td class="text-end">@r.AffectedPeopleCount</td>
+                            <td><span class="badge @urg.BadgeClass">@urg.Label</span></td>
+                            <td><span class="badge @st.BadgeClass">@st.Label</span></td>
+                            <td><small>@r.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small></td>
+                            <td class="text-end">
+                                <a asp-action="Details" asp-route-id="@r.RequestId" class="btn btn-sm btn-outline-primary">Chi tiết</a>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

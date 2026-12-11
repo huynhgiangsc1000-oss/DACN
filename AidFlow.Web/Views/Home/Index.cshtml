@@ -1,0 +1,114 @@
+@model AidFlow.Web.Models.ViewModels.DashboardViewModel
+@{
+    ViewData["Title"] = "Tổng quan điều phối";
+    var fullName = User.FindFirst("FullName")?.Value ?? User.Identity?.Name;
+    var roles = User.Claims.Where(c => c.Type == System.Security.Claims.ClaimTypes.Role).Select(c => c.Value).ToList();
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2 class="mb-1">Bảng điều khiển AidFlow</h2>
+        <p class="text-muted mb-0">
+            Xin chào <strong>@fullName</strong>
+            @foreach (var role in roles)
+            {
+                <span class="badge bg-secondary ms-1">@role</span>
+            }
+        </p>
+    </div>
+    <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+        Đã kết nối SQL Server (AidFlow)
+    </span>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <div class="card border-primary h-100">
+            <div class="card-body">
+                <div class="text-muted small">Tổng yêu cầu cứu trợ</div>
+                <div class="fs-3 fw-bold text-primary">@Model.TotalRequests</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card border-warning h-100">
+            <div class="card-body">
+                <div class="text-muted small">Chờ xác minh</div>
+                <div class="fs-3 fw-bold text-warning">@Model.PendingVerificationCount</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card border-info h-100">
+            <div class="card-body">
+                <div class="text-muted small">Đã xác minh / Chờ duyệt</div>
+                <div class="fs-3 fw-bold text-info">@Model.VerifiedCount</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card border-success h-100">
+            <div class="card-body">
+                <div class="text-muted small">Tồn kho khả dụng (@Model.TotalWarehouses kho)</div>
+                <div class="fs-3 fw-bold text-success">@Model.TotalAvailableUnits.ToString("N0")</div>
+                @if (Model.LowStockAlertCount > 0 || Model.ExpiringBatchCount > 0)
+                {
+                    <div class="small text-danger mt-1">
+                        Cảnh báo: @Model.LowStockAlertCount tồn thấp · @Model.ExpiringBatchCount lô cận/hết hạn
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">Tồn kho khả dụng theo kho &amp; mặt hàng</h5>
+        <span class="text-muted small">@Model.TotalSupplyItems mặt hàng đang hoạt động</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Kho</th>
+                    <th>Mã hàng</th>
+                    <th>Tên mặt hàng</th>
+                    <th>Đơn vị</th>
+                    <th class="text-end">Thực tồn</th>
+                    <th class="text-end">Đã giữ chỗ</th>
+                    <th class="text-end">Hỏng</th>
+                    <th class="text-end">Hết hạn</th>
+                    <th class="text-end">Khả dụng</th>
+                    <th>Hạn gần nhất</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.InventorySummary.Count == 0)
+                {
+                    <tr>
+                        <td colspan="10" class="text-center text-muted py-4">Chưa có dữ liệu tồn kho.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var item in Model.InventorySummary)
+                    {
+                        <tr>
+                            <td>@item.WarehouseName</td>
+                            <td><code>@item.ItemCode</code></td>
+                            <td>@item.ItemName</td>
+                            <td>@item.Unit</td>
+                            <td class="text-end">@(item.TotalOnHand ?? 0)</td>
+                            <td class="text-end">@(item.TotalReserved ?? 0)</td>
+                            <td class="text-end text-danger">@(item.TotalDamaged ?? 0)</td>
+                            <td class="text-end text-warning">@(item.TotalExpired ?? 0)</td>
+                            <td class="text-end fw-bold text-success">@(item.TotalAvailable ?? 0)</td>
+                            <td>@(item.NearestExpiryDate?.ToString("dd/MM/yyyy") ?? "-")</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

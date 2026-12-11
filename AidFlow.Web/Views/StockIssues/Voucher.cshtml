@@ -1,0 +1,65 @@
+@model AidFlow.Web.Models.ViewModels.ConfirmStockIssueViewModel
+@{
+    ViewData["Title"] = "Phiếu xuất kho";
+}
+
+<div class="d-flex justify-content-between align-items-start mb-3">
+    <div>
+        <a asp-action="Index" class="btn btn-outline-secondary btn-sm">← Danh sách phiếu</a>
+        <h2 class="mt-3 mb-1">Phiếu xuất @Model.Voucher.VoucherCode</h2>
+        <div class="text-muted">@Model.Voucher.Warehouse.WarehouseName · Yêu cầu @Model.Voucher.Allocation.Request.RequestCode</div>
+    </div>
+    <div class="text-center">
+        <div id="voucher-qr" class="bg-white p-2 border rounded"></div>
+        <small class="text-muted">Mã QR phiếu xuất</small>
+    </div>
+</div>
+
+<form asp-action="ConfirmIssued" method="post">
+    <input asp-for="VoucherId" type="hidden" />
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+    <div class="card shadow-sm mb-3">
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead class="table-light"><tr><th>Mặt hàng</th><th>Lô</th><th class="text-end">Số lượng kế hoạch</th><th style="width: 200px">Thực xuất</th></tr></thead>
+                <tbody>
+                @for (var i = 0; i < Model.Items.Count; i++)
+                {
+                    <tr>
+                        <td>
+                            @Model.Items[i].ItemName
+                            <input asp-for="Items[i].IssueItemId" type="hidden" />
+                        </td>
+                        <td><code>@Model.Items[i].BatchCode</code></td>
+                        <td class="text-end">@Model.Items[i].PlannedQty @Model.Items[i].Unit</td>
+                        <td>
+                            <input asp-for="Items[i].ActualIssuedQty" class="form-control text-end" min="0" max="@Model.Items[i].PlannedQty" />
+                            <span asp-validation-for="Items[i].ActualIssuedQty" class="text-danger small"></span>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+    @if (Model.Voucher.Status == "CREATED")
+    {
+        <button type="submit" class="btn btn-success">Xác nhận xuất kho thực tế</button>
+    }
+    else
+    {
+        <div class="alert alert-success">Phiếu đã xuất lúc @Model.Voucher.IssuedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm").</div>
+    }
+</form>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script>
+        new QRCode(document.getElementById("voucher-qr"), {
+            text: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Voucher.QrcodeValue ?? Model.Voucher.VoucherCode)),
+            width: 120,
+            height: 120
+        });
+    </script>
+}

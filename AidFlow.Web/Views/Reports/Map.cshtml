@@ -1,0 +1,51 @@
+@model AidFlow.Web.Models.ViewModels.AidMapViewModel
+@using System.Text.Json
+@{
+    ViewData["Title"] = "Bản đồ cứu trợ";
+    var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h2 class="mb-1">Bản đồ điểm cứu trợ</h2>
+        <p class="text-muted mb-0">Hiển thị tọa độ yêu cầu và kho hàng bằng OpenStreetMap.</p>
+    </div>
+    <a asp-action="Index" class="btn btn-outline-secondary">Quay lại báo cáo</a>
+</div>
+<div id="aid-map" class="border rounded shadow-sm" style="height: 65vh; min-height: 420px"></div>
+<div class="small text-muted mt-2">Yêu cầu: @Model.Requests.Count · Kho: @Model.Warehouses.Count</div>
+
+@section Scripts {
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const requestMarkers = @Html.Raw(JsonSerializer.Serialize(Model.Requests, jsonOptions));
+        const warehouseMarkers = @Html.Raw(JsonSerializer.Serialize(Model.Warehouses, jsonOptions));
+        const map = L.map("aid-map").setView([16.0, 107.5], 6);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: "&copy; OpenStreetMap contributors"
+        }).addTo(map);
+        const points = [];
+        for (const point of requestMarkers) {
+            const latLng = [point.latitude, point.longitude];
+            points.push(latLng);
+            L.marker(latLng).addTo(map).bindPopup(
+                `<strong>${escapeHtml(point.label)}</strong><br>${escapeHtml(point.details)}`
+            );
+        }
+        for (const point of warehouseMarkers) {
+            const latLng = [point.latitude, point.longitude];
+            points.push(latLng);
+            L.marker(latLng).addTo(map).bindPopup(
+                `<strong>Kho: ${escapeHtml(point.label)}</strong><br>${escapeHtml(point.details)}`
+            );
+        }
+        if (points.length > 0) map.fitBounds(points, { padding: [30, 30], maxZoom: 12 });
+        function escapeHtml(value) {
+            const element = document.createElement("span");
+            element.textContent = value ?? "";
+            return element.innerHTML;
+        }
+    </script>
+}

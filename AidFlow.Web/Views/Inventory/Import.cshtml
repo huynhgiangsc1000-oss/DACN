@@ -1,0 +1,93 @@
+@model AidFlow.Web.Models.ViewModels.ImportInventoryViewModel
+@{
+    ViewData["Title"] = "Nhập kho hàng cứu trợ";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">Nhập kho hàng cứu trợ (IMPORT)</h2>
+    <a asp-action="Index" class="btn btn-outline-secondary">Quay lại kho</a>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-body">
+        <form asp-action="Import" method="post">
+            <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
+
+            <div class="mb-3">
+                <label asp-for="ExistingBatchId" class="form-label"></label>
+                <select asp-for="ExistingBatchId" asp-items="Model.ExistingBatches" class="form-select" id="existing-batch-select">
+                    <option value="">-- Tạo lô hàng mới --</option>
+                </select>
+                <div class="form-text">Chọn lô có sẵn nếu muốn nhập thêm vào lô cũ; để trống để tạo lô mới.</div>
+            </div>
+
+            <div id="new-batch-fields" class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <label asp-for="WarehouseId" class="form-label"></label>
+                    <select asp-for="WarehouseId" asp-items="Model.Warehouses" class="form-select">
+                        <option value="0">-- Chọn kho --</option>
+                    </select>
+                    <span asp-validation-for="WarehouseId" class="text-danger small"></span>
+                </div>
+
+                <div class="col-md-6">
+                    <label asp-for="SupplyItemId" class="form-label"></label>
+                    <select asp-for="SupplyItemId" asp-items="Model.SupplyItems" class="form-select">
+                        <option value="0">-- Chọn mặt hàng --</option>
+                    </select>
+                    <span asp-validation-for="SupplyItemId" class="text-danger small"></span>
+                </div>
+
+                <div class="col-md-4">
+                    <label asp-for="BatchCode" class="form-label"></label>
+                    <input asp-for="BatchCode" class="form-control" placeholder="VD: BATCH-MI-202612B" />
+                    <span asp-validation-for="BatchCode" class="text-danger small"></span>
+                </div>
+
+                <div class="col-md-4">
+                    <label asp-for="ReceivedDate" class="form-label"></label>
+                    <input asp-for="ReceivedDate" type="date" class="form-control" />
+                </div>
+
+                <div class="col-md-4">
+                    <label asp-for="ExpiryDate" class="form-label"></label>
+                    <input asp-for="ExpiryDate" type="date" class="form-control" />
+                </div>
+            </div>
+
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label asp-for="Quantity" class="form-label"></label>
+                    <input asp-for="Quantity" type="number" min="1" class="form-control" />
+                    <span asp-validation-for="Quantity" class="text-danger small"></span>
+                </div>
+
+                <div class="col-md-8">
+                    <label asp-for="Note" class="form-label"></label>
+                    <input asp-for="Note" class="form-control" placeholder="Nguồn tiếp nhận, chứng từ nhập kho..." />
+                    <span asp-validation-for="Note" class="text-danger small"></span>
+                </div>
+            </div>
+
+            <div class="mt-4 d-flex gap-2">
+                <button type="submit" class="btn btn-success">Xác nhận nhập kho</button>
+                <a asp-action="Index" class="btn btn-outline-secondary">Hủy</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        (function () {
+            const select = document.getElementById('existing-batch-select');
+            const newFields = document.getElementById('new-batch-fields');
+            function toggleFields() {
+                newFields.style.display = select.value ? 'none' : 'flex';
+            }
+            select.addEventListener('change', toggleFields);
+            toggleFields();
+        })();
+    </script>
+}
