@@ -12,7 +12,7 @@
 </div>
 
 <div class="row g-3 mb-4">
-    <div class="col-md-4">
+    <div class="col-md-3">
         <div class="card border-danger h-100">
             <div class="card-body d-flex justify-content-between align-items-center">
                 <div>
@@ -23,7 +23,7 @@
             </div>
         </div>
     </div>
-    <div class="col-md-4">
+    <div class="col-md-3">
         <div class="card border-warning h-100">
             <div class="card-body d-flex justify-content-between align-items-center">
                 <div>
@@ -34,7 +34,7 @@
             </div>
         </div>
     </div>
-    <div class="col-md-4">
+    <div class="col-md-3">
         <div class="card border-dark h-100">
             <div class="card-body d-flex justify-content-between align-items-center">
                 <div>
@@ -42,6 +42,17 @@
                     <div class="fs-3 fw-bold text-dark">@Model.ExpiredBatchCount</div>
                 </div>
                 <a asp-action="Index" asp-route-alertFilter="EXPIRING" class="btn btn-sm btn-outline-dark">Kiểm tra</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card border-primary h-100">
+            <div class="card-body d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small">Tổng dự trữ phòng thiếu</div>
+                    <div class="fs-3 fw-bold text-primary">@Model.TotalSafetyReserveUnits.ToString("N0")</div>
+                </div>
+                <span class="badge bg-indigo text-white">Bảo vệ</span>
             </div>
         </div>
     </div>
@@ -88,6 +99,7 @@
                     <th class="text-end">Định mức tối thiểu</th>
                     <th class="text-end">Thực tồn</th>
                     <th class="text-end">Giữ chỗ</th>
+                    <th class="text-end">Dự trữ phòng thiếu</th>
                     <th class="text-end">Hỏng</th>
                     <th class="text-end">Hết hạn</th>
                     <th class="text-end">Khả dụng</th>
@@ -104,6 +116,7 @@
                         <td class="text-end">@row.MinStockAlert</td>
                         <td class="text-end">@row.TotalOnHand</td>
                         <td class="text-end">@row.TotalReserved</td>
+                        <td class="text-end fw-semibold text-primary">@row.TotalSafetyReserve</td>
                         <td class="text-end text-danger">@row.TotalDamaged</td>
                         <td class="text-end text-warning">@row.TotalExpired</td>
                         <td class="text-end fw-bold text-success">@row.TotalAvailable</td>
@@ -137,6 +150,7 @@
                     <th>Hạn sử dụng</th>
                     <th class="text-end">Thực tồn</th>
                     <th class="text-end">Giữ chỗ</th>
+                    <th class="text-end">Dự trữ phòng thiếu</th>
                     <th class="text-end">Hỏng / Hết hạn</th>
                     <th class="text-end">Khả dụng</th>
                     <th class="text-end">Thao tác</th>
@@ -145,7 +159,7 @@
             <tbody>
                 @if (Model.Batches.Count == 0)
                 {
-                    <tr><td colspan="10" class="text-center text-muted py-4">Không có lô hàng nào phù hợp.</td></tr>
+                    <tr><td colspan="11" class="text-center text-muted py-4">Không có lô hàng nào phù hợp.</td></tr>
                 }
                 else
                 {
@@ -170,11 +184,12 @@
                             </td>
                             <td class="text-end">@b.OnHandQty</td>
                             <td class="text-end">@b.ReservedQty</td>
+                            <td class="text-end fw-semibold text-primary">@b.SafetyReserveQty</td>
                             <td class="text-end">@b.DamagedQty / @b.ExpiredQty</td>
                             <td class="text-end fw-bold text-success">@b.AvailableQty</td>
                             <td class="text-end text-nowrap">
                                 <a asp-action="Import" asp-route-batchId="@b.BatchId" class="btn btn-sm btn-outline-success">+ Nhập</a>
-                                <a asp-action="Adjust" asp-route-id="@b.BatchId" class="btn btn-sm btn-outline-primary">Kiểm kê</a>
+                                <a asp-action="Adjust" asp-route-id="@b.BatchId" class="btn btn-sm btn-outline-primary">Kiểm kê / Dự trữ</a>
                                 <a asp-action="MarkStatus" asp-route-id="@b.BatchId" asp-route-type="@(b.IsExpired ? "MARK_EXPIRED" : "MARK_DAMAGED")" class="btn btn-sm btn-outline-danger">Hỏng/Hết hạn</a>
                             </td>
                         </tr>

@@ -204,10 +204,12 @@ public class DeliveriesController : Controller
                 {
                     ModelState.AddModelError(string.Empty, "Đơn giao thất bại phải có số lượng giao bằng 0.");
                 }
-                if (model.Status == "PARTIAL" && input.DeliveredQty >= item.IssuedQty)
-                {
-                    ModelState.AddModelError(string.Empty, "Đơn giao một phần phải có ít nhất một mặt hàng giao thiếu.");
-                }
+            }
+            if (model.Status == "PARTIAL"
+                && delivery.DeliveryItems.All(item =>
+                    posted.TryGetValue(item.DeliveryItemId, out var input) && input.DeliveredQty >= item.IssuedQty))
+            {
+                ModelState.AddModelError(string.Empty, "Đơn giao một phần phải có ít nhất một mặt hàng giao thiếu.");
             }
             if (model.Status == "PARTIAL" && posted.Values.All(i => i.DeliveredQty == 0))
             {
@@ -326,15 +328,45 @@ public class DeliveriesController : Controller
             var input = posted[item.DeliveryItemId];
             item.ReceivedQty = input.ReceivedQty;
 
-            if (input.ReceivedQty != item.IssuedQty)
+            var reason = string.IsNullOrWhiteSpace(model.Reason)
+                ? "Ghi nhận chênh lệch khi bàn giao."
+                : model.Reason.Trim();
+            var shortageTotal = item.IssuedQty - input.ReceivedQty;
+
+            if (input.ReceivedQty > item.IssuedQty)
             {
-                var type = input.ReceivedQty < item.IssuedQty ? "SHORTAGE" : "SURPLUS";
-                AddDiscrepancy(delivery, item, type, input.ReceivedQty, model.Reason!);
+                AddDiscrepancy(delivery, item, "SURPLUS", item.IssuedQty, input.ReceivedQty, reason);
+                if (item.DamagedQty > 0)
+                {
+                    var damagedEffective = Math.Min(item.DamagedQty, item.IssuedQty);
+                    AddDiscrepancy(delivery, item, "DAMAGED", item.IssuedQty, item.IssuedQty - damagedEffective,
+                        $"[Hư hỏng: {damagedEffective}] {reason}");
+                }
             }
-            if (item.DamagedQty > 0)
+            else if (item.DamagedQty > 0)
             {
-                AddDiscrepancy(delivery, item, "DAMAGED", input.ReceivedQty,
-                    model.Reason ?? "Ghi nhận hàng hư hỏng khi bàn giao.");
+                var damagedEffective = Math.Min(item.DamagedQty, item.IssuedQty);
+                if (shortageTotal <= damagedEffective)
+                {
+                    // Toàn bộ phần thiếu đã nằm trong số hàng hỏng -> chỉ sinh 1 biên bản DAMAGED
+                    var effectiveReceived = Math.Min(input.ReceivedQty, item.IssuedQty - damagedEffective);
+                    AddDiscrepancy(delivery, item, "DAMAGED", item.IssuedQty, effectiveReceived,
+                        $"[Hư hỏng: {damagedEffective}] {reason}");
+                }
+                else
+                {
+                    // Phần thiếu lớn hơn hàng hỏng -> tách 2 biên bản không chồng lấn
+                    var extraShortage = shortageTotal - damagedEffective;
+                    var afterDamageQty = item.IssuedQty - damagedEffective;
+                    AddDiscrepancy(delivery, item, "DAMAGED", item.IssuedQty, afterDamageQty,
+                        $"[Hư hỏng: {damagedEffective}] {reason}");
+                    AddDiscrepancy(delivery, item, "SHORTAGE", afterDamageQty, input.ReceivedQty,
+                        $"[Thiếu thêm ngoài hàng hỏng: {extraShortage}] {reason}");
+                }
+            }
+            else if (shortageTotal > 0)
+            {
+                AddDiscrepancy(delivery, item, "SHORTAGE", item.IssuedQty, input.ReceivedQty, reason);
             }
         }
 
@@ -385,18 +417,25 @@ public class DeliveriesController : Controller
         DeliveryOrder delivery,
         DeliveryItem item,
         string type,
-        int receivedQty,
+        int issuedQty,
+        int actualReceivedQty,
         string reason)
     {
+        var trimmed = reason.Trim();
+        if (trimmed.Length > 500)
+        {
+            trimmed = trimmed[..500];
+        }
+
         _context.DiscrepancyReports.Add(new DiscrepancyReport
         {
             ReportCode = $"DC-{delivery.DeliveryOrderId}-{item.DeliveryItemId}-{type}",
             DeliveryOrderId = delivery.DeliveryOrderId,
             SupplyItemId = item.SupplyItemId,
-            IssuedQty = item.IssuedQty,
-            ActualReceivedQty = receivedQty,
+            IssuedQty = issuedQty,
+            ActualReceivedQty = actualReceivedQty,
             DiscrepancyType = type,
-            Reason = reason.Trim(),
+            Reason = trimmed,
             ResolutionStatus = "OPEN",
             ReportedBy = User.GetUserId(),
             CreatedAt = DateTime.UtcNow

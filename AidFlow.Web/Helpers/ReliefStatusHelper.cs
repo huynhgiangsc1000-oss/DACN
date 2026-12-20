@@ -52,6 +52,18 @@ public static class ReliefStatusHelper
         "RELEASE_RESERVE" => ("Giải phóng giữ chỗ", "bg-secondary"),
         "MARK_DAMAGED" => ("Hàng hư hỏng", "bg-danger"),
         "MARK_EXPIRED" => ("Hàng hết hạn", "bg-dark"),
+        "SAFETY_RESERVE" => ("Dự trữ phòng thiếu", "bg-indigo text-white"),
         _ => (type, "bg-secondary")
+    };
+
+    public static string GetAdvisoryTypeLabel(string type) => type switch
+    {
+        "DANGER_EQUIPMENT" => "Phân tích nguy hiểm & Thiết bị",
+        "CLASSIFY" => "Phân loại",
+        "SUMMARIZE" => "Tóm tắt",
+        "PRIORITY" => "Gợi ý ưu tiên",
+        "DUPLICATE_CHECK" => "Kiểm tra trùng",
+        "ALLOCATION" => "Gợi ý phân bổ",
+        _ => type
     };
 }

@@ -27,7 +27,7 @@
             <label class="form-label small">Loại giao dịch</label>
             <select name="transactionType" class="form-select">
                 <option value="">-- Tất cả --</option>
-                @foreach (var t in new[] { "IMPORT", "EXPORT", "ADJUST", "RESERVE", "RELEASE_RESERVE", "MARK_DAMAGED", "MARK_EXPIRED" })
+                @foreach (var t in new[] { "IMPORT", "EXPORT", "ADJUST", "RESERVE", "RELEASE_RESERVE", "SAFETY_RESERVE", "MARK_DAMAGED", "MARK_EXPIRED" })
                 {
                     <option value="@t" selected="@(Model.TransactionType == t)">@ReliefStatusHelper.GetTransactionTypeDisplay(t).Label</option>
                 }

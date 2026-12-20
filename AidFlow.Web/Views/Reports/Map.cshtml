@@ -1,47 +1,486 @@
 @model AidFlow.Web.Models.ViewModels.AidMapViewModel
 @using System.Text.Json
 @{
-    ViewData["Title"] = "Bản đồ cứu trợ";
+    ViewData["Title"] = "Bản đồ Google Maps cứu trợ";
     var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+    var firstPoint = (Model.FocusRequestId.HasValue
+        ? Model.Requests.FirstOrDefault(r => r.Id == Model.FocusRequestId.Value)
+        : null)
+        ?? Model.Requests.FirstOrDefault()
+        ?? Model.Warehouses.FirstOrDefault();
+    var firstUnreachable = Model.Requests.FirstOrDefault(r => r.IsUnreachable);
+    var initialLat = firstPoint?.Latitude ?? 16.054400m;
+    var initialLng = firstPoint?.Longitude ?? 108.202200m;
 }
 
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div>
-        <h2 class="mb-1">Bản đồ điểm cứu trợ</h2>
-        <p class="text-muted mb-0">Hiển thị tọa độ yêu cầu và kho hàng bằng OpenStreetMap.</p>
+        <h2 class="mb-1">Bản đồ điều phối Google Maps</h2>
+        <p class="text-muted mb-0">Hiển thị tọa độ điểm cứu trợ, vòng rà soát GPS cuối khi mất liên lạc, kho hàng và chỉ đường Google Maps.</p>
     </div>
-    <a asp-action="Index" class="btn btn-outline-secondary">Quay lại báo cáo</a>
+    <div class="d-flex gap-2">
+        <a asp-action="Index" class="btn btn-outline-secondary">Quay lại báo cáo</a>
+        <a id="open-gmap-top" target="_blank" rel="noopener"
+           href="https://www.google.com/maps?q=@initialLat.ToString(System.Globalization.CultureInfo.InvariantCulture),@initialLng.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+           class="btn btn-outline-success">Mở Google Maps</a>
+    </div>
 </div>
-<div id="aid-map" class="border rounded shadow-sm" style="height: 65vh; min-height: 420px"></div>
-<div class="small text-muted mt-2">Yêu cầu: @Model.Requests.Count · Kho: @Model.Warehouses.Count</div>
+
+@if (Model.UnreachableCount > 0 && firstUnreachable is not null)
+{
+    var firstUnLat = firstUnreachable.Latitude.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    var firstUnLng = firstUnreachable.Longitude.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    <div class="alert alert-warning border-warning d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 shadow-sm">
+        <div>
+            <strong>Cảnh báo mất liên lạc (@Model.UnreachableCount ca):</strong>
+            Có <strong>@Model.UnreachableCount</strong> ca SOS gọi lại không nghe máy đang được khoanh vùng tìm kiếm theo <strong>Last Known GPS</strong> (vòng đỏ 30 m trực tiếp &amp; vòng tím rà soát hiện trường).
+        </div>
+        <button type="button"
+                class="btn btn-sm btn-dark text-warning border-warning fw-semibold map-focus-btn"
+                data-type="REQUEST"
+                data-id="@firstUnreachable.Id"
+                data-lat="@firstUnLat"
+                data-lng="@firstUnLng"
+                data-label="@firstUnreachable.Label"
+                data-satellite="true"
+                data-zoom="17">
+            Dò ca mất liên lạc đầu tiên (Vệ tinh)
+        </button>
+    </div>
+}
+
+<div class="row g-3 mb-4">
+    <div class="col-lg-8">
+        <div class="card shadow-sm">
+            <div class="card-body p-2">
+                <div id="aid-map" class="rounded" style="height: 62vh; min-height: 440px;"></div>
+            </div>
+            <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center small text-muted gap-2">
+                <div>Yêu cầu: <strong>@Model.Requests.Count</strong> · Kho đang hoạt động: <strong>@Model.Warehouses.Count</strong></div>
+                <div class="d-flex flex-wrap gap-2">
+                    <span class="badge text-bg-dark border border-warning text-warning">Mất liên lạc · Tìm GPS (@Model.UnreachableCount)</span>
+                    <span class="badge bg-primary">Kho hàng</span>
+                    <span class="badge bg-danger">Khẩn cấp (4)</span>
+                    <span class="badge bg-warning text-dark">Cao (3)</span>
+                    <span class="badge bg-info text-dark">Trung bình (2)</span>
+                    <span class="badge bg-secondary">Thấp (1)</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white fw-semibold">Điểm cứu trợ &amp; Kho gần nhất</div>
+            <div class="card-body overflow-auto" style="max-height: 66vh;">
+                <h6 class="text-primary fw-semibold mb-2">Kho hàng (@Model.Warehouses.Count)</h6>
+                @if (Model.Warehouses.Count == 0)
+                {
+                    <p class="text-muted small">Chưa có kho nào có tọa độ.</p>
+                }
+                else
+                {
+                    <div class="list-group list-group-flush mb-3">
+                        @foreach (var w in Model.Warehouses)
+                        {
+                            <button type="button"
+                                    class="list-group-item list-group-item-action px-2 py-2 map-focus-btn"
+                                    data-type="WAREHOUSE"
+                                    data-id="@w.Id"
+                                    data-lat="@w.Latitude.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                    data-lng="@w.Longitude.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                    data-label="Kho: @w.Label"
+                                    data-zoom="13">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <strong class="small">@w.Label</strong>
+                                    <span class="badge bg-primary">Kho</span>
+                                </div>
+                                <div class="small text-muted">@w.Details</div>
+                                <div class="small mt-1">
+                                    Khả dụng: <strong class="text-success">@w.AvailableQty</strong> ·
+                                    Dự trữ: <strong class="text-primary">@w.SafetyReserveQty</strong>
+                                </div>
+                            </button>
+                        }
+                    </div>
+                }
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <h6 class="text-danger fw-semibold mb-0">Yêu cầu cứu trợ (@Model.Requests.Count)</h6>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Lọc yêu cầu">
+                        <button type="button" class="btn btn-outline-secondary active request-filter-btn" data-filter="all">Tất cả</button>
+                        <button type="button" class="btn btn-outline-warning text-dark request-filter-btn" data-filter="unreachable">Mất liên lạc (@Model.UnreachableCount)</button>
+                    </div>
+                </div>
+                @if (Model.Requests.Count == 0)
+                {
+                    <p class="text-muted small mb-0">Chưa có yêu cầu cứu trợ nào cần hiển thị.</p>
+                }
+                else
+                {
+                    <div class="list-group list-group-flush">
+                        @foreach (var req in Model.Requests)
+                        {
+                            var urgBadge = req.UrgencyLevel switch
+                            {
+                                4 => "bg-danger",
+                                3 => "bg-warning text-dark",
+                                2 => "bg-info text-dark",
+                                _ => "bg-secondary"
+                            };
+                            var latStr = req.Latitude.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            var lngStr = req.Longitude.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            var itemHighlightClass = req.IsUnreachable
+                                ? "border-start border-4 border-warning bg-warning bg-opacity-10"
+                                : string.Empty;
+                            <div class="list-group-item px-2 py-2 request-map-item @itemHighlightClass"
+                                 data-unreachable="@(req.IsUnreachable ? "true" : "false")">
+                                <div class="d-flex justify-content-between align-items-center gap-1">
+                                    <button type="button"
+                                            class="btn btn-link p-0 text-start fw-bold text-decoration-none map-focus-btn"
+                                            data-type="REQUEST"
+                                            data-id="@req.Id"
+                                            data-lat="@latStr"
+                                            data-lng="@lngStr"
+                                            data-label="@req.Label"
+                                            data-satellite="@(req.IsUnreachable ? "true" : "false")"
+                                            data-zoom="@(req.IsUnreachable ? "17" : "14")">
+                                        @req.Label
+                                    </button>
+                                    <div class="d-flex align-items-center gap-1 flex-wrap justify-content-end">
+                                        @if (req.IsUnreachable)
+                                        {
+                                            <span class="badge text-bg-dark border border-warning text-warning">Mất liên lạc · Tìm GPS</span>
+                                        }
+                                        <span class="badge @urgBadge">Mức @req.UrgencyLevel</span>
+                                    </div>
+                                </div>
+                                <div class="small text-muted">@req.Details</div>
+                                @if (req.IsUnreachable)
+                                {
+                                    <div class="small mt-1 text-dark">
+                                        <div><strong>GPS cuối:</strong> @req.LastGpsAtText · <strong>Bán kính rà soát:</strong> @req.SearchRadiusMeters m</div>
+                                        @if (!string.IsNullOrWhiteSpace(req.ContactPhone))
+                                        {
+                                            <div><strong>SĐT:</strong> @req.ContactPhone</div>
+                                        }
+                                        @if (req.NearbyCasesCount > 0 && !string.IsNullOrWhiteSpace(req.NearbyContextSummary))
+                                        {
+                                            <div class="text-primary"><strong>Bối cảnh 2 km:</strong> @req.NearbyContextSummary</div>
+                                        }
+                                    </div>
+                                }
+                                @if (!string.IsNullOrEmpty(req.NearestWarehouseName) && req.NearestWarehouseLat.HasValue && req.NearestWarehouseLng.HasValue)
+                                {
+                                    var whLat = req.NearestWarehouseLat.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                                    var whLng = req.NearestWarehouseLng.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                                    <div class="small mt-1">
+                                        Kho gần nhất: <strong>@req.NearestWarehouseName</strong> (~@req.DistanceKm km)
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-1 mt-2">
+                                        @if (req.IsUnreachable)
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-sm btn-warning fw-semibold map-focus-btn"
+                                                    data-type="REQUEST"
+                                                    data-id="@req.Id"
+                                                    data-lat="@latStr"
+                                                    data-lng="@lngStr"
+                                                    data-label="@req.Label"
+                                                    data-satellite="true"
+                                                    data-zoom="17">
+                                                Dò vệ tinh
+                                            </button>
+                                        }
+                                        <a target="_blank" rel="noopener"
+                                           href="https://www.google.com/maps/dir/?api=1&origin=@whLat,@whLng&destination=@latStr,@lngStr&travelmode=driving"
+                                           class="btn btn-sm btn-outline-success">Chỉ đường Google Maps</a>
+                                        <a asp-controller="ReliefRequests" asp-action="Details" asp-route-id="@req.Id"
+                                           class="btn btn-sm btn-outline-primary">Chi tiết</a>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="d-flex flex-wrap gap-1 mt-2">
+                                        @if (req.IsUnreachable)
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-sm btn-warning fw-semibold map-focus-btn"
+                                                    data-type="REQUEST"
+                                                    data-id="@req.Id"
+                                                    data-lat="@latStr"
+                                                    data-lng="@lngStr"
+                                                    data-label="@req.Label"
+                                                    data-satellite="true"
+                                                    data-zoom="17">
+                                                Dò vệ tinh
+                                            </button>
+                                        }
+                                        <a target="_blank" rel="noopener"
+                                           href="https://www.google.com/maps?q=@latStr,@lngStr"
+                                           class="btn btn-sm btn-outline-success">Mở Google Maps</a>
+                                        <a asp-controller="ReliefRequests" asp-action="Details" asp-route-id="@req.Id"
+                                           class="btn btn-sm btn-outline-primary">Chi tiết</a>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">Xem nhanh trên Google Maps: <span id="gmap-selected-label">@(firstPoint?.Label ?? "Trung tâm Việt Nam")</span></span>
+        <a id="open-gmap-embed" target="_blank" rel="noopener"
+           href="https://www.google.com/maps?q=@initialLat.ToString(System.Globalization.CultureInfo.InvariantCulture),@initialLng.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+           class="btn btn-sm btn-outline-primary">Mở toàn màn hình</a>
+    </div>
+    <div class="card-body p-0">
+        <iframe id="gmap-iframe"
+                title="Google Maps Preview"
+                style="width: 100%; height: 340px; border: 0;"
+                loading="lazy"
+                referrerpolicy="no-referrer-when-downgrade"
+                src="https://maps.google.com/maps?q=@initialLat.ToString(System.Globalization.CultureInfo.InvariantCulture),@initialLng.ToString(System.Globalization.CultureInfo.InvariantCulture)&z=13&hl=vi&output=embed">
+        </iframe>
+    </div>
+</div>
 
 @section Scripts {
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        @@keyframes aidflow-gps-pulse {
+            0% {
+                transform: scale(0.92);
+                box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.72), 0 2px 8px rgba(0, 0, 0, 0.45);
+            }
+            70% {
+                transform: scale(1.06);
+                box-shadow: 0 0 0 14px rgba(124, 58, 237, 0), 0 2px 8px rgba(0, 0, 0, 0.45);
+            }
+            100% {
+                transform: scale(0.92);
+                box-shadow: 0 0 0 0 rgba(124, 58, 237, 0), 0 2px 8px rgba(0, 0, 0, 0.45);
+            }
+        }
+
+        .aidflow-unreachable-pin {
+            background: #7c3aed;
+            color: #fff;
+            border: 3px solid #ffc107;
+            border-radius: 50%;
+            width: 34px;
+            height: 34px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 10px;
+            letter-spacing: 0.4px;
+            animation: aidflow-gps-pulse 1.7s infinite;
+        }
+    </style>
     <script>
         const requestMarkers = @Html.Raw(JsonSerializer.Serialize(Model.Requests, jsonOptions));
         const warehouseMarkers = @Html.Raw(JsonSerializer.Serialize(Model.Warehouses, jsonOptions));
-        const map = L.map("aid-map").setView([16.0, 107.5], 6);
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        const focusRequestId = @(Model.FocusRequestId.HasValue ? Model.FocusRequestId.Value.ToString() : "null");
+
+        const googleRoad = L.tileLayer("https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=vi", {
+            maxZoom: 20,
+            attribution: "&copy; Google Maps"
+        });
+        const googleHybrid = L.tileLayer("https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}&hl=vi", {
+            maxZoom: 20,
+            attribution: "&copy; Google Satellite"
+        });
+        const cartoFallback = L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
             maxZoom: 19,
-            attribution: "&copy; OpenStreetMap contributors"
+            attribution: "&copy; OpenStreetMap &copy; CARTO"
+        });
+
+        const map = L.map("aid-map", {
+            center: [16.0, 107.5],
+            zoom: 6,
+            layers: [googleRoad]
+        });
+
+        L.control.layers({
+            "Google Maps (Đường phố)": googleRoad,
+            "Google Maps (Vệ tinh)": googleHybrid,
+            "Bản đồ dự phòng": cartoFallback
         }).addTo(map);
+
+        const markerIndex = {};
         const points = [];
-        for (const point of requestMarkers) {
-            const latLng = [point.latitude, point.longitude];
-            points.push(latLng);
-            L.marker(latLng).addTo(map).bindPopup(
-                `<strong>${escapeHtml(point.label)}</strong><br>${escapeHtml(point.details)}`
-            );
+
+        function makePin(color, text) {
+            return L.divIcon({
+                className: "",
+                html: `<div style="background:${color};color:#fff;border:2px solid #fff;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;box-shadow:0 2px 6px rgba(0,0,0,.35);">${text}</div>`,
+                iconSize: [28, 28],
+                iconAnchor: [14, 14],
+                popupAnchor: [0, -14]
+            });
         }
-        for (const point of warehouseMarkers) {
-            const latLng = [point.latitude, point.longitude];
-            points.push(latLng);
-            L.marker(latLng).addTo(map).bindPopup(
-                `<strong>Kho: ${escapeHtml(point.label)}</strong><br>${escapeHtml(point.details)}`
-            );
+
+        function makeUnreachablePin() {
+            return L.divIcon({
+                className: "",
+                html: `<div class="aidflow-unreachable-pin">GPS</div>`,
+                iconSize: [34, 34],
+                iconAnchor: [17, 17],
+                popupAnchor: [0, -17]
+            });
         }
-        if (points.length > 0) map.fitBounds(points, { padding: [30, 30], maxZoom: 12 });
+
+        function updateGoogleEmbed(lat, lng, label, zoomLevel) {
+            const url = `https://www.google.com/maps?q=${lat},${lng}`;
+            const z = zoomLevel || 14;
+            document.getElementById("gmap-selected-label").textContent = label;
+            document.getElementById("open-gmap-top").href = url;
+            document.getElementById("open-gmap-embed").href = url;
+            document.getElementById("gmap-iframe").src = `${url}&z=${z}&hl=vi&output=embed`;
+        }
+
+        function focusPoint(type, id, lat, lng, label, useSatellite, zoomLevel) {
+            const z = zoomLevel || 14;
+            if (useSatellite) {
+                if (map.hasLayer(googleRoad)) {
+                    map.removeLayer(googleRoad);
+                }
+                if (map.hasLayer(cartoFallback)) {
+                    map.removeLayer(cartoFallback);
+                }
+                if (!map.hasLayer(googleHybrid)) {
+                    googleHybrid.addTo(map);
+                }
+            }
+            map.setView([lat, lng], z);
+            const key = `${type}:${id}`;
+            if (markerIndex[key]) {
+                markerIndex[key].openPopup();
+            }
+            updateGoogleEmbed(lat, lng, label, z);
+        }
+
+        for (const w of warehouseMarkers) {
+            const latLng = [w.latitude, w.longitude];
+            points.push(latLng);
+            const marker = L.marker(latLng, { icon: makePin("#0d6efd", "K") }).addTo(map).bindPopup(
+                `<strong>Kho: ${escapeHtml(w.label)}</strong><br>${escapeHtml(w.details)}<br>` +
+                `Khả dụng: <strong>${w.availableQty}</strong> · Dự trữ phòng thiếu: <strong>${w.safetyReserveQty}</strong><br>` +
+                `<a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${w.latitude},${w.longitude}">Mở trên Google Maps</a>`
+            );
+            marker.on("click", () => updateGoogleEmbed(w.latitude, w.longitude, `Kho: ${w.label}`, 14));
+            markerIndex[`WAREHOUSE:${w.id}`] = marker;
+        }
+
+        const urgencyColors = { 4: "#dc3545", 3: "#fd7e14", 2: "#0dcaf0", 1: "#6c757d" };
+        for (const r of requestMarkers) {
+            const latLng = [r.latitude, r.longitude];
+            points.push(latLng);
+            const color = urgencyColors[r.urgencyLevel] || "#dc3545";
+
+            let navHtml = `<a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${r.latitude},${r.longitude}">Mở Google Maps</a>`;
+            if (r.nearestWarehouseLat != null && r.nearestWarehouseLng != null) {
+                navHtml += ` · <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&origin=${r.nearestWarehouseLat},${r.nearestWarehouseLng}&destination=${r.latitude},${r.longitude}&travelmode=driving">Chỉ đường từ Kho (~${r.distanceKm} km)</a>`;
+            }
+            navHtml += ` · <a href="/ReliefRequests/Details/${r.id}">Chi tiết đơn</a>`;
+
+            let icon = makePin(color, String(r.urgencyLevel || "!"));
+            let popupHtml = `<strong>${escapeHtml(r.label)} (Mức ${r.urgencyLevel})</strong><br>${escapeHtml(r.details)}<br>${navHtml}`;
+
+            if (r.isUnreachable) {
+                const searchRadius = r.searchRadiusMeters || 150;
+                L.circle(latLng, {
+                    radius: searchRadius,
+                    color: "#7c3aed",
+                    weight: 2,
+                    dashArray: "6 6",
+                    fillColor: "#a855f7",
+                    fillOpacity: 0.14
+                }).addTo(map);
+                L.circle(latLng, {
+                    radius: 30,
+                    color: "#dc2626",
+                    weight: 2,
+                    fillColor: "#ef4444",
+                    fillOpacity: 0.22
+                }).addTo(map);
+
+                icon = makeUnreachablePin();
+                const coordText = `${r.latitude}, ${r.longitude}`;
+                const addressLine = r.addressDetail ? `<div><strong>Địa chỉ:</strong> ${escapeHtml(r.addressDetail)}</div>` : "";
+                const phoneLine = r.contactPhone ? `<div><strong>SĐT:</strong> ${escapeHtml(r.contactPhone)}</div>` : "";
+                const nearbyLine = r.nearbyCasesCount > 0 && r.nearbyContextSummary
+                    ? `<div class="text-primary"><strong>Bối cảnh 2 km:</strong> ${escapeHtml(r.nearbyContextSummary)}</div>`
+                    : "";
+
+                popupHtml =
+                    `<div class="mb-1"><span class="badge bg-danger text-warning">MẤT LIÊN LẠC — TÌM THEO GPS CUỐI</span></div>` +
+                    `<strong>${escapeHtml(r.label)} (Mức ${r.urgencyLevel})</strong><br>` +
+                    `${escapeHtml(r.details)}<br>` +
+                    `<div class="small mt-1">` +
+                    `<div><strong>Tọa độ cuối:</strong> ${escapeHtml(coordText)}</div>` +
+                    `<div><strong>Chốt GPS lúc:</strong> ${escapeHtml(r.lastGpsAtText || "-")}</div>` +
+                    `<div><strong>Bán kính rà soát:</strong> 30 m trực tiếp / ${searchRadius} m mở rộng</div>` +
+                    addressLine +
+                    phoneLine +
+                    nearbyLine +
+                    `</div>` +
+                    `<div class="mt-2">${navHtml}</div>`;
+            }
+
+            const marker = L.marker(latLng, { icon }).addTo(map).bindPopup(popupHtml);
+            marker.on("click", () => updateGoogleEmbed(r.latitude, r.longitude, r.label, r.isUnreachable ? 17 : 15));
+            markerIndex[`REQUEST:${r.id}`] = marker;
+        }
+
+        const focusTarget = focusRequestId !== null
+            ? requestMarkers.find(x => x.id === focusRequestId)
+            : null;
+
+        if (focusTarget) {
+            focusPoint(
+                "REQUEST",
+                focusTarget.id,
+                focusTarget.latitude,
+                focusTarget.longitude,
+                focusTarget.label,
+                !!focusTarget.isUnreachable,
+                focusTarget.isUnreachable ? 17 : 15
+            );
+        } else if (points.length > 0) {
+            map.fitBounds(points, { padding: [40, 40], maxZoom: 12 });
+        }
+
+        document.querySelectorAll(".map-focus-btn").forEach(btn => {
+            btn.addEventListener("click", function () {
+                const lat = parseFloat(this.dataset.lat);
+                const lng = parseFloat(this.dataset.lng);
+                const useSatellite = this.dataset.satellite === "true";
+                const zoomLevel = parseInt(this.dataset.zoom || "14", 10);
+                focusPoint(this.dataset.type, this.dataset.id, lat, lng, this.dataset.label, useSatellite, zoomLevel);
+            });
+        });
+
+        document.querySelectorAll(".request-filter-btn").forEach(btn => {
+            btn.addEventListener("click", function () {
+                document.querySelectorAll(".request-filter-btn").forEach(b => b.classList.remove("active"));
+                this.classList.add("active");
+                const mode = this.dataset.filter;
+                document.querySelectorAll(".request-map-item").forEach(item => {
+                    const isUnreachable = item.dataset.unreachable === "true";
+                    item.classList.toggle("d-none", mode === "unreachable" && !isUnreachable);
+                });
+            });
+        });
+
         function escapeHtml(value) {
             const element = document.createElement("span");
             element.textContent = value ?? "";

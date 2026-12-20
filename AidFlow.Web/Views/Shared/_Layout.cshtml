@@ -10,6 +10,18 @@
     <link rel="stylesheet" href="~/AidFlow.Web.styles.css" asp-append-version="true" />
 </head>
 <body>
+    <div id="sosRealtimeAlertHost" class="position-fixed top-0 end-0 p-3 d-flex flex-column gap-2" style="z-index: 1080; max-width: 420px; width: 100%; pointer-events: none;"></div>
+    <style>
+        @@keyframes aidflowSosPulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.55); }
+            50% { box-shadow: 0 0 0 10px rgba(220, 53, 69, 0); }
+        }
+        .aidflow-sos-card {
+            pointer-events: auto;
+            border: 2px solid #dc3545;
+            animation: aidflowSosPulse 1.5s infinite;
+        }
+    </style>
     <header>
         <nav class="navbar navbar-expand-lg navbar-dark bg-primary border-bottom box-shadow mb-3">
             <div class="container-fluid">
@@ -22,68 +34,104 @@
                     <ul class="navbar-nav flex-grow-1">
                         @if (User.Identity?.IsAuthenticated == true)
                         {
+                            var isAdmin = User.IsInRole("ADMIN");
+                            var isCoordinator = User.IsInRole("COORDINATOR");
+                            var isWarehouse = User.IsInRole("WAREHOUSE");
+                            var isVerifier = User.IsInRole("VERIFIER");
+                            var isDelivery = User.IsInRole("DELIVERY");
+                            var isRequester = User.IsInRole("REQUESTER");
+                            var isStaff = isAdmin || isCoordinator || isWarehouse || isVerifier || isDelivery;
+
                             <li class="nav-item">
                                 <a class="nav-link text-white" asp-controller="Home" asp-action="Index">Tổng quan</a>
                             </li>
-                            <li class="nav-item">
-                                <a class="nav-link text-white" asp-controller="ReliefRequests" asp-action="Index">Yêu cầu cứu trợ</a>
-                            </li>
-                            @if (User.IsInRole("REQUESTER") || User.IsInRole("ADMIN"))
+
+                            @if (isStaff)
                             {
-                                <li class="nav-item">
-                                    <a class="nav-link text-white" asp-controller="ReliefRequests" asp-action="Create">+ Gửi yêu cầu</a>
+                                <li class="nav-item dropdown">
+                                    <a class="nav-link dropdown-toggle text-white" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                        Điều phối SOS
+                                    </a>
+                                    <ul class="dropdown-menu">
+                                        <li><a class="dropdown-item" asp-controller="ReliefRequests" asp-action="Index">Yêu cầu cứu trợ</a></li>
+                                        @if (isRequester || isAdmin)
+                                        {
+                                            <li><a class="dropdown-item" asp-controller="ReliefRequests" asp-action="Create">+ Gửi yêu cầu</a></li>
+                                        }
+                                        @if (isCoordinator || isWarehouse || isAdmin)
+                                        {
+                                            <li><a class="dropdown-item" asp-controller="Automation" asp-action="Index">Tự động hóa (SLA &amp; Bù kho)</a></li>
+                                            <li><a class="dropdown-item" asp-controller="Reports" asp-action="Map">Bản đồ cứu trợ</a></li>
+                                        }
+                                        @if (isVerifier || isCoordinator || isAdmin)
+                                        {
+                                            <li><hr class="dropdown-divider" /></li>
+                                            <li><h6 class="dropdown-header">Xử lý thủ công</h6></li>
+                                            @if (isVerifier || isAdmin)
+                                            {
+                                                <li><a class="dropdown-item" asp-controller="Verifications" asp-action="Index">Xác minh</a></li>
+                                            }
+                                            @if (isCoordinator || isAdmin)
+                                            {
+                                                <li><a class="dropdown-item" asp-controller="Approvals" asp-action="Index">Phê duyệt</a></li>
+                                                <li><a class="dropdown-item" asp-controller="Allocations" asp-action="Index">Phân bổ</a></li>
+                                            }
+                                        }
+                                    </ul>
                                 </li>
+
+                                @if (isWarehouse || isCoordinator || isDelivery || isAdmin)
+                                {
+                                    <li class="nav-item dropdown">
+                                        <a class="nav-link dropdown-toggle text-white" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                            Kho &amp; Vận chuyển
+                                        </a>
+                                        <ul class="dropdown-menu">
+                                            @if (isWarehouse || isAdmin)
+                                            {
+                                                <li><a class="dropdown-item" asp-controller="StockIssues" asp-action="Index">Xuất kho</a></li>
+                                            }
+                                            @if (isDelivery || isRequester || isAdmin)
+                                            {
+                                                <li><a class="dropdown-item" asp-controller="Deliveries" asp-action="Index">Giao hàng</a></li>
+                                            }
+                                            @if (isCoordinator || isWarehouse || isAdmin)
+                                            {
+                                                <li><a class="dropdown-item" asp-controller="Discrepancies" asp-action="Index">Đối soát chênh lệch</a></li>
+                                            }
+                                            @if (isWarehouse || isAdmin)
+                                            {
+                                                <li><hr class="dropdown-divider" /></li>
+                                                <li><h6 class="dropdown-header">Quản trị kho</h6></li>
+                                                <li><a class="dropdown-item" asp-controller="Inventory" asp-action="Index">Tồn kho &amp; Dự trữ</a></li>
+                                                <li><a class="dropdown-item" asp-controller="Warehouses" asp-action="Index">Danh sách kho</a></li>
+                                                <li><a class="dropdown-item" asp-controller="SupplyItems" asp-action="Index">Danh mục hàng</a></li>
+                                            }
+                                        </ul>
+                                    </li>
+                                }
+
+                                @if (isCoordinator || isWarehouse || isAdmin)
+                                {
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white" asp-controller="Reports" asp-action="Index">Báo cáo</a>
+                                    </li>
+                                }
                             }
-                            @if (User.IsInRole("VERIFIER") || User.IsInRole("ADMIN"))
+                            else
                             {
                                 <li class="nav-item">
-                                    <a class="nav-link text-white" asp-controller="Verifications" asp-action="Index">Xác minh</a>
+                                    <a class="nav-link text-white" asp-controller="ReliefRequests" asp-action="Index">Yêu cầu cứu trợ</a>
                                 </li>
-                            }
-                            @if (User.IsInRole("COORDINATOR") || User.IsInRole("ADMIN"))
-                            {
-                                <li class="nav-item">
-                                    <a class="nav-link text-white" asp-controller="Approvals" asp-action="Index">Phê duyệt</a>
-                                </li>
-                                <li class="nav-item">
-                                    <a class="nav-link text-white" asp-controller="Allocations" asp-action="Index">Phân bổ</a>
-                                </li>
-                            }
-                            @if (User.IsInRole("COORDINATOR") || User.IsInRole("WAREHOUSE") || User.IsInRole("ADMIN"))
-                            {
-                                <li class="nav-item">
-                                    <a class="nav-link text-white" asp-controller="Discrepancies" asp-action="Index">Đối soát</a>
-                                </li>
-                            }
-                            @if (User.IsInRole("COORDINATOR") || User.IsInRole("WAREHOUSE") || User.IsInRole("ADMIN"))
-                            {
-                                <li class="nav-item">
-                                    <a class="nav-link text-white" asp-controller="Reports" asp-action="Index">Báo cáo</a>
-                                </li>
-                                <li class="nav-item">
-                                    <a class="nav-link text-white" asp-controller="Reports" asp-action="Map">Bản đồ</a>
-                                </li>
-                            }
-                            @if (User.IsInRole("WAREHOUSE") || User.IsInRole("ADMIN"))
-                            {
-                                <li class="nav-item">
-                                    <a class="nav-link text-white" asp-controller="Inventory" asp-action="Index">Quản lý kho</a>
-                                </li>
-                                <li class="nav-item">
-                                    <a class="nav-link text-white" asp-controller="Warehouses" asp-action="Index">Danh sách kho</a>
-                                </li>
-                                <li class="nav-item">
-                                    <a class="nav-link text-white" asp-controller="SupplyItems" asp-action="Index">Danh mục hàng</a>
-                                </li>
-                                <li class="nav-item">
-                                    <a class="nav-link text-white" asp-controller="StockIssues" asp-action="Index">Xuất kho</a>
-                                </li>
-                            }
-                            @if (User.IsInRole("DELIVERY") || User.IsInRole("REQUESTER") || User.IsInRole("ADMIN"))
-                            {
-                                <li class="nav-item">
-                                    <a class="nav-link text-white" asp-controller="Deliveries" asp-action="Index">Giao hàng</a>
-                                </li>
+                                @if (isRequester)
+                                {
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white" asp-controller="ReliefRequests" asp-action="Create">+ Gửi yêu cầu</a>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link text-white" asp-controller="Deliveries" asp-action="Index">Giao hàng</a>
+                                    </li>
+                                }
                             }
                         }
                     </ul>
@@ -138,31 +186,316 @@
             &copy; 2026 - Hệ thống điều phối cứu trợ AidFlow
         </div>
     </footer>
+
+    <div class="modal fade" id="aidflowCallModal" tabindex="-1" aria-labelledby="aidflowCallModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-success shadow-lg">
+                <div class="modal-header bg-success text-white">
+                    <h5 class="modal-title fw-bold" id="aidflowCallModalLabel">Tổng đài AidFlow — Đang gọi xác minh</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center py-4">
+                    <div id="callModalSubtitle" class="small text-muted mb-1">Kết nối tổng đài</div>
+                    <h5 id="callModalName" class="fw-bold mb-1">Người liên hệ</h5>
+                    <div id="callModalPhone" class="display-6 fw-bold text-success mb-2">0000000000</div>
+                    <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill bg-success-subtle text-success mb-3">
+                        <span class="badge bg-success rounded-pill">Đang kết nối</span>
+                        <span id="callModalTimer" class="fw-bold font-monospace">00:00</span>
+                    </div>
+                    <div class="small text-muted mb-3">
+                        Trên máy tính không gắn SIM, bạn có thể copy SĐT để gọi qua điện thoại/Zalo hoặc dùng nút bên dưới nếu máy đã liên kết Phone Link.
+                    </div>
+                    <div class="d-flex flex-wrap justify-content-center gap-2">
+                        <button type="button" id="callModalCopyBtn" class="btn btn-outline-primary">Copy SĐT</button>
+                        <a id="callModalTelLink" href="tel:" class="btn btn-outline-success">Gọi qua điện thoại (tel:)</a>
+                        <a id="callModalActionLink" href="#" class="btn btn-warning fw-semibold">Nhập kết quả gọi lại</a>
+                    </div>
+                </div>
+                <div class="modal-footer justify-content-center">
+                    <button type="button" class="btn btn-danger px-4" data-bs-dismiss="modal">Kết thúc cuộc gọi</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
     @if (User.Identity?.IsAuthenticated == true)
     {
+        var isOpsStaff = User.IsInRole("ADMIN") || User.IsInRole("COORDINATOR") || User.IsInRole("WAREHOUSE");
         <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
         <script>
-            if (window.signalR) {
-                const connection = new signalR.HubConnectionBuilder().withUrl("/notificationsHub").build();
-                connection.on("NotificationReceived", function (notification) {
-                    const alert = document.createElement("div");
-                    alert.className = "alert alert-info alert-dismissible fade show";
+            (function () {
+                const isOpsStaff = @(isOpsStaff ? "true" : "false");
+                const host = document.getElementById("sosRealtimeAlertHost");
+                const shownSosIds = new Set();
+                let lastSeenRequestId = null;
+                let callTimerHandle = null;
+
+                function formatCallDuration(totalSec) {
+                    const m = String(Math.floor(totalSec / 60)).padStart(2, "0");
+                    const s = String(totalSec % 60).padStart(2, "0");
+                    return m + ":" + s;
+                }
+
+                window.openAidFlowCallModal = function (opts) {
+                    const modalEl = document.getElementById("aidflowCallModal");
+                    if (!modalEl || !window.bootstrap) return;
+
+                    const phone = (opts && opts.phone ? String(opts.phone) : "").trim();
+                    const name = (opts && opts.name ? String(opts.name) : "Người liên hệ").trim();
+                    const subtitle = (opts && opts.subtitle ? String(opts.subtitle) : "Tổng đài cứu trợ AidFlow").trim();
+                    const reqId = opts && opts.requestId ? Number(opts.requestId) : 0;
+
+                    document.getElementById("callModalSubtitle").textContent = subtitle;
+                    document.getElementById("callModalName").textContent = name;
+                    document.getElementById("callModalPhone").textContent = phone || "Không có SĐT";
+
+                    const telLink = document.getElementById("callModalTelLink");
+                    telLink.href = phone ? ("tel:" + encodeURIComponent(phone)) : "#";
+
+                    const actionLink = document.getElementById("callModalActionLink");
+                    if (reqId > 0) {
+                        actionLink.href = "/ReliefRequests/Details/" + reqId + "#callbackBox";
+                        actionLink.classList.remove("d-none");
+                    } else {
+                        actionLink.classList.add("d-none");
+                    }
+
+                    const copyBtn = document.getElementById("callModalCopyBtn");
+                    copyBtn.textContent = "Copy SĐT";
+                    copyBtn.onclick = function () {
+                        if (phone && navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(phone).then(function () {
+                                copyBtn.textContent = "Đã copy!";
+                            }).catch(function () {});
+                        }
+                    };
+
+                    if (callTimerHandle) {
+                        clearInterval(callTimerHandle);
+                        callTimerHandle = null;
+                    }
+                    let sec = 0;
+                    const timerEl = document.getElementById("callModalTimer");
+                    timerEl.textContent = "00:00";
+                    callTimerHandle = setInterval(function () {
+                        sec += 1;
+                        timerEl.textContent = formatCallDuration(sec);
+                    }, 1000);
+
+                    modalEl.addEventListener("hidden.bs.modal", function () {
+                        if (callTimerHandle) {
+                            clearInterval(callTimerHandle);
+                            callTimerHandle = null;
+                        }
+                    }, { once: true });
+
+                    actionLink.onclick = function () {
+                        const instance = bootstrap.Modal.getInstance(modalEl);
+                        if (instance) instance.hide();
+                    };
+
+                    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                };
+
+                window.openAidFlowCallFromBtn = function (btn) {
+                    if (!btn) return;
+                    window.openAidFlowCallModal({
+                        phone: btn.getAttribute("data-phone") || "",
+                        name: btn.getAttribute("data-name") || "",
+                        subtitle: btn.getAttribute("data-subtitle") || "",
+                        requestId: Number(btn.getAttribute("data-request-id") || 0)
+                    });
+                };
+
+                function playSosBeep() {
+                    try {
+                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                        if (!AudioCtx) return;
+                        const ctx = new AudioCtx();
+                        [880, 1175, 880].forEach(function (freq, idx) {
+                            const osc = ctx.createOscillator();
+                            const gain = ctx.createGain();
+                            osc.type = "triangle";
+                            osc.frequency.value = freq;
+                            gain.gain.value = 0.08;
+                            osc.connect(gain);
+                            gain.connect(ctx.destination);
+                            const start = ctx.currentTime + idx * 0.16;
+                            osc.start(start);
+                            osc.stop(start + 0.12);
+                        });
+                    } catch (_) {
+                        // Browser audio autoplay policy may block before user gesture
+                    }
+                }
+
+                function showSosPopup(sos) {
+                    if (!sos || !host) return;
+                    const reqId = Number(sos.requestId || 0);
+                    if (reqId > 0) {
+                        if (shownSosIds.has(reqId)) return;
+                        shownSosIds.add(reqId);
+                        if (lastSeenRequestId === null || reqId > lastSeenRequestId) {
+                            lastSeenRequestId = reqId;
+                        }
+                    }
+
+                    playSosBeep();
+                    window.dispatchEvent(new CustomEvent("aidflow:sos-received", { detail: sos }));
+
+                    const card = document.createElement("div");
+                    card.className = "card shadow-lg bg-white aidflow-sos-card";
+
+                    const header = document.createElement("div");
+                    header.className = "card-header bg-danger text-white d-flex justify-content-between align-items-center py-2";
                     const title = document.createElement("strong");
-                    title.textContent = notification.title + ": ";
-                    alert.appendChild(title);
-                    alert.appendChild(document.createTextNode(notification.message));
-                    const close = document.createElement("button");
-                    close.type = "button";
-                    close.className = "btn-close";
-                    close.setAttribute("data-bs-dismiss", "alert");
-                    alert.appendChild(close);
-                    document.querySelector("main").prepend(alert);
-                });
-                connection.start().catch(function (error) { console.error(error.toString()); });
-            }
+                    title.textContent = "TÍN HIỆU SOS MỚI: " + (sos.requestCode || ("#" + reqId));
+                    const closeBtn = document.createElement("button");
+                    closeBtn.type = "button";
+                    closeBtn.className = "btn-close btn-close-white btn-sm";
+                    closeBtn.addEventListener("click", function () { card.remove(); });
+                    header.appendChild(title);
+                    header.appendChild(closeBtn);
+                    card.appendChild(header);
+
+                    const body = document.createElement("div");
+                    body.className = "card-body py-2 px-3 small";
+
+                    if ((sos.disasterType || "").toLowerCase().includes("chưa rõ") || sos.isPeopleCountUnknown) {
+                        const callbackBadge = document.createElement("div");
+                        callbackBadge.className = "badge bg-warning text-dark mb-1";
+                        callbackBadge.textContent = "CẦN GỌI LẠI XÁC MINH NGAY";
+                        body.appendChild(callbackBadge);
+                    }
+
+                    const line1 = document.createElement("div");
+                    line1.className = "fw-semibold text-danger mb-1";
+                    const lvl = sos.dangerLevel || sos.urgencyLevel || 4;
+                    const peopleText = sos.isPeopleCountUnknown
+                        ? "Chưa rõ số người (tạm dự phòng 5)"
+                        : ((sos.affectedPeopleCount || 0) + " người");
+                    line1.textContent = (sos.disasterType || "Khẩn cấp") + " · Mức " + lvl + "/4 · " + peopleText;
+                    body.appendChild(line1);
+
+                    const line2 = document.createElement("div");
+                    line2.className = "text-dark mb-2";
+                    line2.textContent = "Vị trí: " + (sos.addressDetail || sos.areaName || "Đang xác định");
+                    body.appendChild(line2);
+
+                    const actions = document.createElement("div");
+                    actions.className = "d-flex flex-wrap gap-2";
+
+                    if (sos.contactPhone) {
+                        const callBtn = document.createElement("button");
+                        callBtn.type = "button";
+                        callBtn.className = "btn btn-sm btn-success";
+                        callBtn.textContent = "Gọi lại (" + sos.contactPhone + ")";
+                        callBtn.addEventListener("click", function () {
+                            window.openAidFlowCallModal({
+                                phone: sos.contactPhone,
+                                name: sos.contactName || "Nạn nhân SOS",
+                                subtitle: "Gọi lại xác minh " + (sos.requestCode || ("#" + reqId)),
+                                requestId: reqId
+                            });
+                        });
+                        actions.appendChild(callBtn);
+                    }
+
+                    if (reqId > 0) {
+                        const detailLink = document.createElement("a");
+                        detailLink.href = "/ReliefRequests/Details/" + reqId;
+                        detailLink.className = "btn btn-sm btn-danger";
+                        detailLink.textContent = "Xem chi tiết";
+                        actions.appendChild(detailLink);
+                    }
+
+                    const autoLink = document.createElement("a");
+                    autoLink.href = "/Automation";
+                    autoLink.className = "btn btn-sm btn-outline-primary";
+                    autoLink.textContent = "Tự động hóa";
+                    actions.appendChild(autoLink);
+
+                    if (sos.latitude != null && sos.longitude != null) {
+                        const mapLink = document.createElement("a");
+                        mapLink.href = "https://www.google.com/maps?q=" + encodeURIComponent(sos.latitude + "," + sos.longitude);
+                        mapLink.target = "_blank";
+                        mapLink.rel = "noopener";
+                        mapLink.className = "btn btn-sm btn-outline-success";
+                        mapLink.textContent = "Maps";
+                        actions.appendChild(mapLink);
+                    }
+
+                    body.appendChild(actions);
+                    card.appendChild(body);
+                    host.prepend(card);
+                }
+
+                if (window.signalR) {
+                    const connection = new signalR.HubConnectionBuilder()
+                        .withUrl("/notificationsHub")
+                        .withAutomaticReconnect()
+                        .build();
+
+                    connection.on("EmergencySosReceived", function (sos) {
+                        showSosPopup(sos);
+                    });
+
+                    connection.on("NotificationReceived", function (notification) {
+                        if (isOpsStaff && notification && notification.notificationType === "EMERGENCY_SOS") {
+                            window.dispatchEvent(new CustomEvent("aidflow:sos-received", { detail: notification }));
+                        }
+                        const mainEl = document.querySelector("main");
+                        if (!mainEl) return;
+                        const alert = document.createElement("div");
+                        alert.className = notification && notification.notificationType === "EMERGENCY_SOS"
+                            ? "alert alert-danger alert-dismissible fade show"
+                            : "alert alert-info alert-dismissible fade show";
+                        const title = document.createElement("strong");
+                        title.textContent = (notification.title || "Thông báo") + ": ";
+                        alert.appendChild(title);
+                        alert.appendChild(document.createTextNode(notification.message || ""));
+                        const close = document.createElement("button");
+                        close.type = "button";
+                        close.className = "btn-close";
+                        close.setAttribute("data-bs-dismiss", "alert");
+                        alert.appendChild(close);
+                        mainEl.prepend(alert);
+                    });
+
+                    connection.start().catch(function (error) { console.error(error.toString()); });
+                }
+
+                if (isOpsStaff) {
+                    async function pollIncomingSos() {
+                        try {
+                            const res = await fetch("/api/emergency/requests?take=5", { cache: "no-store" });
+                            if (!res.ok) return;
+                            const items = await res.json();
+                            if (!Array.isArray(items) || items.length === 0) return;
+
+                            const maxId = Math.max.apply(null, items.map(function (x) { return Number(x.requestId || 0); }));
+                            if (lastSeenRequestId === null) {
+                                lastSeenRequestId = maxId;
+                                return;
+                            }
+
+                            const newer = items.filter(function (x) { return Number(x.requestId || 0) > lastSeenRequestId; });
+                            if (newer.length > 0) {
+                                lastSeenRequestId = maxId;
+                                newer.reverse().forEach(showSosPopup);
+                            }
+                        } catch (_) {
+                            // Ignore transient network errors
+                        }
+                    }
+
+                    pollIncomingSos();
+                    setInterval(pollIncomingSos, 3000);
+                }
+            })();
         </script>
     }
     @await RenderSectionAsync("Scripts", required: false)

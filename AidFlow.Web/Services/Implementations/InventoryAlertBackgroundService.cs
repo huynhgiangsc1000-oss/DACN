@@ -2,6 +2,7 @@ using System.Data.Common;
 using AidFlow.Web.Data;
 using AidFlow.Web.Hubs;
 using AidFlow.Web.Models.Entities;
+using AidFlow.Web.Services.Interfaces;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,7 +26,7 @@ public class InventoryAlertBackgroundService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(5));
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
         do
         {
             try
@@ -111,6 +112,9 @@ public class InventoryAlertBackgroundService : BackgroundService
                 $"Đơn {delivery.DeliveryCode} đã quá 24 giờ chưa hoàn tất.",
                 "DELIVERY_ORDER", delivery.DeliveryOrderId, now, cancellationToken);
         }
+
+        var automationService = scope.ServiceProvider.GetRequiredService<IAutomationService>();
+        await automationService.RunAutomationScanAsync(cancellationToken);
     }
 
     private async Task AddNotificationsAsync(

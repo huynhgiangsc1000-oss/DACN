@@ -15,11 +15,16 @@ public class AllocationsController : Controller
 {
     private readonly AidFlowDbContext _context;
     private readonly IAuditLogService _auditLogService;
+    private readonly IAllocationAutomationService _allocationAutomationService;
 
-    public AllocationsController(AidFlowDbContext context, IAuditLogService auditLogService)
+    public AllocationsController(
+        AidFlowDbContext context,
+        IAuditLogService auditLogService,
+        IAllocationAutomationService allocationAutomationService)
     {
         _context = context;
         _auditLogService = auditLogService;
+        _allocationAutomationService = allocationAutomationService;
     }
 
     [HttpGet]
@@ -27,12 +32,20 @@ public class AllocationsController : Controller
     {
         var requests = await _context.ReliefRequests
             .AsNoTracking()
+            .AsSplitQuery()
             .Where(r => r.Status == "APPROVED" || r.Status == "ALLOCATED")
             .Include(r => r.Area)
             .Include(r => r.ReliefRequestItems)
                 .ThenInclude(i => i.SupplyItem)
             .Include(r => r.AllocationPlans)
                 .ThenInclude(a => a.StockIssueVouchers)
+            .Include(r => r.AllocationPlans)
+                .ThenInclude(a => a.AllocationItems)
+                    .ThenInclude(ai => ai.Batch)
+                        .ThenInclude(b => b.Warehouse)
+            .Include(r => r.AllocationPlans)
+                .ThenInclude(a => a.AllocationItems)
+                    .ThenInclude(ai => ai.SupplyItem)
             .OrderByDescending(r => r.UrgencyLevel)
             .ThenBy(r => r.CreatedAt)
             .ToListAsync(cancellationToken);
@@ -156,7 +169,7 @@ public class AllocationsController : Controller
                     return reloaded is null ? NotFound() : View(reloaded);
                 }
 
-                var available = batch.OnHandQty - batch.ReservedQty - batch.DamagedQty - batch.ExpiredQty;
+                var available = batch.OnHandQty - batch.ReservedQty - batch.DamagedQty - batch.ExpiredQty - batch.SafetyReserveQty;
                 var reservedInThisSubmission = selectedLines
                     .Where(i => i.BatchId == batch.BatchId)
                     .Sum(i => i.Quantity);
@@ -205,14 +218,17 @@ public class AllocationsController : Controller
             }
 
             await _context.SaveChangesAsync(cancellationToken);
+            var vouchersCreated = await _allocationAutomationService.EnsureIssueVouchersCreatedAsync(
+                allocation.AllocationId, User.GetUserId(), cancellationToken);
+
             await _auditLogService.LogAsync(
                 User.GetUserId(), "ALLOCATE", "AllocationPlans", allocation.AllocationId.ToString(),
-                newData: new { allocation.AllocationCode, allocation.RequestId, ItemCount = allocation.AllocationItems.Count },
+                newData: new { allocation.AllocationCode, allocation.RequestId, ItemCount = allocation.AllocationItems.Count, VouchersCreated = vouchersCreated },
                 reason: model.Note, ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString(),
                 cancellationToken: cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
-            TempData["SuccessMessage"] = "Đã xác nhận phương án phân bổ và giữ chỗ tồn kho.";
+            TempData["SuccessMessage"] = $"Đã xác nhận phương án phân bổ, giữ chỗ tồn kho và lập sẵn {vouchersCreated} phiếu xuất kho.";
             return RedirectToAction(nameof(Index));
         }
         catch (DbUpdateConcurrencyException)
@@ -239,6 +255,8 @@ public class AllocationsController : Controller
 
         var allocation = await _context.AllocationPlans
             .Include(a => a.AllocationItems)
+            .Include(a => a.StockIssueVouchers)
+                .ThenInclude(v => v.StockIssueItems)
             .SingleOrDefaultAsync(a => a.AllocationId == id, cancellationToken);
         if (allocation is null)
         {
@@ -246,10 +264,19 @@ public class AllocationsController : Controller
         }
 
         if (allocation.Status != "CONFIRMED"
-            || await _context.StockIssueVouchers.AnyAsync(v => v.AllocationId == id, cancellationToken))
+            || allocation.StockIssueVouchers.Any(v => v.Status == "ISSUED"))
         {
-            TempData["ErrorMessage"] = "Chỉ có thể hủy phương án chưa tạo phiếu xuất kho.";
+            TempData["ErrorMessage"] = "Chỉ có thể hủy phương án khi chưa xuất kho thực tế.";
             return RedirectToAction(nameof(Index));
+        }
+
+        foreach (var voucher in allocation.StockIssueVouchers.Where(v => v.Status != "ISSUED").ToList())
+        {
+            if (voucher.StockIssueItems.Count > 0)
+            {
+                _context.StockIssueItems.RemoveRange(voucher.StockIssueItems);
+            }
+            _context.StockIssueVouchers.Remove(voucher);
         }
 
         foreach (var item in allocation.AllocationItems)
@@ -305,6 +332,62 @@ public class AllocationsController : Controller
         await transaction.CommitAsync(cancellationToken);
 
         TempData["SuccessMessage"] = "Đã hủy phương án và giải phóng số lượng giữ chỗ.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AutoAllocate(int requestId, bool autoConfirm = false, CancellationToken cancellationToken = default)
+    {
+        var result = await _allocationAutomationService.AutoAllocateRequestAsync(
+            requestId,
+            User.GetUserId(),
+            autoConfirm,
+            HttpContext.Connection.RemoteIpAddress?.ToString(),
+            cancellationToken);
+
+        TempData[result.Success ? "SuccessMessage" : "ErrorMessage"] = result.Message;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ConfirmDraft(int id, CancellationToken cancellationToken = default)
+    {
+        var result = await _allocationAutomationService.ConfirmDraftAsync(
+            id,
+            User.GetUserId(),
+            HttpContext.Connection.RemoteIpAddress?.ToString(),
+            cancellationToken);
+
+        TempData[result.Success ? "SuccessMessage" : "ErrorMessage"] = result.Message;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CancelDraft(int id, CancellationToken cancellationToken = default)
+    {
+        var result = await _allocationAutomationService.CancelDraftAsync(
+            id,
+            User.GetUserId(),
+            HttpContext.Connection.RemoteIpAddress?.ToString(),
+            cancellationToken);
+
+        TempData[result.Success ? "SuccessMessage" : "ErrorMessage"] = result.Message;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> BatchFairShare(CancellationToken cancellationToken = default)
+    {
+        var result = await _allocationAutomationService.BatchPriorityFairShareAllocateAsync(
+            User.GetUserId(),
+            HttpContext.Connection.RemoteIpAddress?.ToString(),
+            cancellationToken);
+
+        TempData[result.Success ? "SuccessMessage" : "ErrorMessage"] = result.Message;
         return RedirectToAction(nameof(Index));
     }
 

@@ -14,19 +14,28 @@
             <strong>Kho:</strong> @Model.WarehouseName · <strong>Mặt hàng:</strong> @Model.ItemName (@Model.Unit)<br />
             <strong>Thực tồn hiện tại:</strong> @Model.CurrentOnHandQty ·
             <strong>Đã giữ chỗ:</strong> @Model.ReservedQty ·
+            <strong>Dự trữ phòng thiếu:</strong> @Model.CurrentSafetyReserveQty ·
             <strong>Hỏng:</strong> @Model.DamagedQty ·
             <strong>Hết hạn:</strong> @Model.ExpiredQty
-            <br />Thực tồn mới không được nhỏ hơn <strong>@Model.MinimumAllowedOnHand</strong>.
+            <br />Thực tồn mới không được nhỏ hơn tổng (<strong>Đã giữ chỗ + Hỏng + Hết hạn + Dự trữ phòng thiếu mới</strong>). Giảm số lượng dự trữ phòng thiếu sẽ giải phóng hàng vào tồn khả dụng khi kho thiếu.
         </div>
 
         <form asp-action="Adjust" method="post">
             <input type="hidden" asp-for="BatchId" />
             <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
 
-            <div class="mb-3">
-                <label asp-for="NewOnHandQty" class="form-label"></label>
-                <input asp-for="NewOnHandQty" type="number" min="@Model.MinimumAllowedOnHand" class="form-control" />
-                <span asp-validation-for="NewOnHandQty" class="text-danger small"></span>
+            <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <label asp-for="NewOnHandQty" class="form-label"></label>
+                    <input asp-for="NewOnHandQty" type="number" min="@Model.MinimumAllowedOnHand" class="form-control" />
+                    <span asp-validation-for="NewOnHandQty" class="text-danger small"></span>
+                </div>
+                <div class="col-md-6">
+                    <label asp-for="NewSafetyReserveQty" class="form-label"></label>
+                    <input asp-for="NewSafetyReserveQty" type="number" min="0" class="form-control" />
+                    <span asp-validation-for="NewSafetyReserveQty" class="text-danger small"></span>
+                    <div class="form-text">Tăng để giữ trữ phòng thiếu; giảm về 0 để xuất dùng khi hàng bị thiếu.</div>
+                </div>
             </div>
 
             <div class="mb-3">

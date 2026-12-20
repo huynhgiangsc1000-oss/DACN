@@ -40,6 +40,28 @@ public class HomeController : Controller
             .AsNoTracking()
             .CountAsync(b => b.ExpiryDate != null && b.ExpiryDate <= soonCutoff && (b.AvailableQty ?? 0) > 0, cancellationToken);
 
+        var requestStatusCounts = await _context.ReliefRequests
+            .AsNoTracking()
+            .GroupBy(r => r.Status)
+            .Select(g => new RequestStatusCountViewModel { Status = g.Key, Count = g.Count() })
+            .OrderByDescending(x => x.Count)
+            .ToListAsync(cancellationToken);
+
+        var itemStockChart = inventorySummary
+            .GroupBy(i => new { i.SupplyItemId, i.ItemName, i.Unit })
+            .Select(g => new ItemStockChartRowViewModel
+            {
+                ItemName = g.Key.ItemName,
+                Unit = g.Key.Unit,
+                Available = g.Sum(x => x.TotalAvailable ?? 0),
+                SafetyReserve = g.Sum(x => x.TotalSafetyReserve ?? 0),
+                Reserved = g.Sum(x => x.TotalReserved ?? 0),
+                DamagedOrExpired = g.Sum(x => (x.TotalDamaged ?? 0) + (x.TotalExpired ?? 0)),
+                MinStockAlert = minStockMap.GetValueOrDefault(g.Key.SupplyItemId, 0)
+            })
+            .OrderBy(x => x.ItemName)
+            .ToList();
+
         var model = new DashboardViewModel
         {
             TotalRequests = await _context.ReliefRequests.CountAsync(cancellationToken),
@@ -50,9 +72,12 @@ public class HomeController : Controller
             TotalWarehouses = await _context.Warehouses.CountAsync(w => w.IsActive, cancellationToken),
             TotalSupplyItems = await _context.SupplyItems.CountAsync(s => s.IsActive, cancellationToken),
             TotalAvailableUnits = inventorySummary.Sum(i => i.TotalAvailable ?? 0),
+            TotalSafetyReserveUnits = inventorySummary.Sum(i => i.TotalSafetyReserve ?? 0),
             LowStockAlertCount = lowStockCount,
             ExpiringBatchCount = expiringBatchCount,
-            InventorySummary = inventorySummary
+            InventorySummary = inventorySummary,
+            RequestStatusCounts = requestStatusCounts,
+            ItemStockChart = itemStockChart
         };
 
         return View(model);

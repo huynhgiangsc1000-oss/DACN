@@ -73,6 +73,7 @@ public class ReliefRequestService : IReliefRequestService
     {
         var request = await _context.ReliefRequests
             .AsNoTracking()
+            .AsSplitQuery()
             .Include(r => r.Area)
             .Include(r => r.Requester)
             .Include(r => r.DuplicateOfRequest)
@@ -84,6 +85,16 @@ public class ReliefRequestService : IReliefRequestService
                 .ThenInclude(a => a.Approver)
             .Include(r => r.AiAdvisoryLogs)
                 .ThenInclude(log => log.ReviewedByNavigation)
+            .Include(r => r.AllocationPlans)
+                .ThenInclude(a => a.AllocationItems)
+                    .ThenInclude(i => i.Batch)
+                        .ThenInclude(b => b.Warehouse)
+                            .ThenInclude(w => w.ManagerUser)
+            .Include(r => r.AllocationPlans)
+                .ThenInclude(a => a.AllocationItems)
+                    .ThenInclude(i => i.SupplyItem)
+            .Include(r => r.AllocationPlans)
+                .ThenInclude(a => a.StockIssueVouchers)
             .FirstOrDefaultAsync(r => r.RequestId == requestId, cancellationToken);
 
         if (request is null)
@@ -96,13 +107,51 @@ public class ReliefRequestService : IReliefRequestService
             return null;
         }
 
+        var availableSupplyItems = new List<ManualSupplyOptionViewModel>();
+        if (!isRequesterOnly && request.Status is not ("COMPLETED" or "CANCELLED" or "REJECTED"))
+        {
+            var activeItems = await _context.SupplyItems
+                .AsNoTracking()
+                .Where(s => s.IsActive)
+                .OrderBy(s => s.ItemName)
+                .Select(s => new { s.SupplyItemId, s.ItemName, s.Unit })
+                .ToListAsync(cancellationToken);
+
+            var stockByItem = await _context.VwAvailableInventoryByWarehouses
+                .AsNoTracking()
+                .GroupBy(v => v.SupplyItemId)
+                .Select(g => new
+                {
+                    SupplyItemId = g.Key,
+                    TotalAvailable = g.Sum(x => x.TotalAvailable ?? 0),
+                    TotalSafetyReserve = g.Sum(x => x.TotalSafetyReserve ?? 0)
+                })
+                .ToDictionaryAsync(x => x.SupplyItemId, cancellationToken);
+
+            availableSupplyItems = activeItems
+                .Select(s =>
+                {
+                    stockByItem.TryGetValue(s.SupplyItemId, out var st);
+                    return new ManualSupplyOptionViewModel
+                    {
+                        SupplyItemId = s.SupplyItemId,
+                        ItemName = s.ItemName,
+                        Unit = s.Unit,
+                        TotalAvailable = st?.TotalAvailable ?? 0,
+                        TotalSafetyReserve = st?.TotalSafetyReserve ?? 0
+                    };
+                })
+                .ToList();
+        }
+
         return new ReliefRequestDetailsViewModel
         {
             Request = request,
             Timeline = BuildTimeline(request.Status),
             CanEditAsRequester = request.Status == "NEED_MORE_INFO" && (request.RequesterId == currentUserId || isAdmin),
             CanVerify = (isVerifier || isAdmin) && (request.Status == "PENDING_VERIFICATION" || request.Status == "NEED_MORE_INFO"),
-            CanApprove = (isCoordinator || isAdmin) && request.Status == "VERIFIED"
+            CanApprove = (isCoordinator || isAdmin) && request.Status == "VERIFIED",
+            AvailableSupplyItems = availableSupplyItems
         };
     }
 
@@ -139,6 +188,12 @@ public class ReliefRequestService : IReliefRequestService
 
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
 
+        var area = await _context.Areas
+            .AsNoTracking()
+            .Where(a => a.AreaId == model.AreaId)
+            .Select(a => new { a.Latitude, a.Longitude })
+            .FirstOrDefaultAsync(cancellationToken);
+
         var request = new ReliefRequest
         {
             RequestCode = requestCode,
@@ -147,6 +202,8 @@ public class ReliefRequestService : IReliefRequestService
             ContactName = model.ContactName.Trim(),
             ContactPhone = normalizedPhone,
             AddressDetail = model.AddressDetail.Trim(),
+            Latitude = model.Latitude ?? area?.Latitude,
+            Longitude = model.Longitude ?? area?.Longitude,
             DisasterType = model.DisasterType.Trim(),
             Description = model.Description.Trim(),
             AffectedPeopleCount = model.AffectedPeopleCount,
@@ -227,10 +284,18 @@ public class ReliefRequestService : IReliefRequestService
 
         var oldSnapshot = new { request.Status, request.AffectedPeopleCount, request.Description };
 
+        var area = await _context.Areas
+            .AsNoTracking()
+            .Where(a => a.AreaId == model.AreaId)
+            .Select(a => new { a.Latitude, a.Longitude })
+            .FirstOrDefaultAsync(cancellationToken);
+
         request.AreaId = model.AreaId;
         request.ContactName = model.ContactName.Trim();
         request.ContactPhone = model.ContactPhone.Trim();
         request.AddressDetail = model.AddressDetail.Trim();
+        request.Latitude = model.Latitude ?? area?.Latitude ?? request.Latitude;
+        request.Longitude = model.Longitude ?? area?.Longitude ?? request.Longitude;
         request.DisasterType = model.DisasterType.Trim();
         request.AffectedPeopleCount = model.AffectedPeopleCount;
         request.UrgencyLevel = model.UrgencyLevel;

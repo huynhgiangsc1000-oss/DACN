@@ -1,11 +1,14 @@
 @model AidFlow.Web.Models.ViewModels.DashboardViewModel
+@using System.Text.Json
+@using AidFlow.Web.Helpers
 @{
     ViewData["Title"] = "Tổng quan điều phối";
     var fullName = User.FindFirst("FullName")?.Value ?? User.Identity?.Name;
     var roles = User.Claims.Where(c => c.Type == System.Security.Claims.ClaimTypes.Role).Select(c => c.Value).ToList();
+    var canViewReports = User.IsInRole("COORDINATOR") || User.IsInRole("WAREHOUSE") || User.IsInRole("ADMIN");
 }
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
     <div>
         <h2 class="mb-1">Bảng điều khiển AidFlow</h2>
         <p class="text-muted mb-0">
@@ -16,17 +19,59 @@
             }
         </p>
     </div>
-    <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
-        Đã kết nối SQL Server (AidFlow)
-    </span>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        @if (canViewReports)
+        {
+            <a asp-controller="Reports" asp-action="Index" class="btn btn-sm btn-outline-primary">Báo cáo &amp; Biểu đồ</a>
+            <a asp-controller="Reports" asp-action="Map" class="btn btn-sm btn-outline-success">Bản đồ Google Maps</a>
+        }
+        <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+            Đã kết nối SQL Server (AidFlowDb)
+        </span>
+    </div>
 </div>
+
+@if (canViewReports)
+{
+    <div id="liveSosFeedCard" class="card border-danger shadow-sm mb-4">
+        <div class="card-header bg-danger bg-opacity-10 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-danger">LIVE</span>
+                <h6 class="mb-0 fw-bold text-danger">Tín hiệu SOS / Hotline trực tiếp (Real-time)</h6>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-success-subtle text-success border border-success-subtle">Đang lắng nghe SOS trực tiếp</span>
+                <a asp-controller="Automation" asp-action="Index" class="btn btn-sm btn-outline-danger">Mở Tự động hóa</a>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Mã yêu cầu</th>
+                        <th>Khu vực GPS</th>
+                        <th>Sự cố &amp; Quy mô</th>
+                        <th>Mức</th>
+                        <th>Trạng thái</th>
+                        <th class="text-end">Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody id="liveSosFeedBody">
+                    <tr>
+                        <td colspan="6" class="text-center text-muted py-3">Đang tải tín hiệu SOS mới nhất...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
 
 <div class="row g-3 mb-4">
     <div class="col-md-3">
         <div class="card border-primary h-100">
             <div class="card-body">
                 <div class="text-muted small">Tổng yêu cầu cứu trợ</div>
-                <div class="fs-3 fw-bold text-primary">@Model.TotalRequests</div>
+                <div id="kpiTotalRequests" class="fs-3 fw-bold text-primary">@Model.TotalRequests</div>
             </div>
         </div>
     </div>
@@ -50,12 +95,51 @@
         <div class="card border-success h-100">
             <div class="card-body">
                 <div class="text-muted small">Tồn kho khả dụng (@Model.TotalWarehouses kho)</div>
-                <div class="fs-3 fw-bold text-success">@Model.TotalAvailableUnits.ToString("N0")</div>
+                <div id="kpiAvailableUnits" class="fs-3 fw-bold text-success">@Model.TotalAvailableUnits.ToString("N0")</div>
+                <div class="small text-primary mt-1">
+                    Dự trữ phòng thiếu: <strong id="kpiSafetyReserveUnits">@Model.TotalSafetyReserveUnits.ToString("N0")</strong>
+                </div>
                 @if (Model.LowStockAlertCount > 0 || Model.ExpiringBatchCount > 0)
                 {
                     <div class="small text-danger mt-1">
                         Cảnh báo: @Model.LowStockAlertCount tồn thấp · @Model.ExpiringBatchCount lô cận/hết hạn
                     </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-lg-8">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <h6 class="mb-0 fw-semibold">Biểu đồ tồn kho khả dụng &amp; dự trữ phòng thiếu</h6>
+                <span class="text-muted small">So sánh với ngưỡng cảnh báo tối thiểu</span>
+            </div>
+            <div class="card-body">
+                @if (Model.ItemStockChart.Count == 0)
+                {
+                    <p class="text-muted mb-0">Chưa có dữ liệu tồn kho để vẽ biểu đồ.</p>
+                }
+                else
+                {
+                    <div style="height: 270px;"><canvas id="homeStockChart" aria-label="Biểu đồ tồn kho và dự trữ" role="img"></canvas></div>
+                }
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white fw-semibold">Trạng thái yêu cầu cứu trợ</div>
+            <div class="card-body d-flex align-items-center justify-content-center">
+                @if (Model.RequestStatusCounts.Count == 0)
+                {
+                    <p class="text-muted mb-0">Chưa có yêu cầu cứu trợ nào.</p>
+                }
+                else
+                {
+                    <div style="height: 270px; width: 100%;"><canvas id="homeStatusChart" aria-label="Biểu đồ trạng thái yêu cầu" role="img"></canvas></div>
                 }
             </div>
         </div>
@@ -77,6 +161,7 @@
                     <th>Đơn vị</th>
                     <th class="text-end">Thực tồn</th>
                     <th class="text-end">Đã giữ chỗ</th>
+                    <th class="text-end">Dự trữ phòng thiếu</th>
                     <th class="text-end">Hỏng</th>
                     <th class="text-end">Hết hạn</th>
                     <th class="text-end">Khả dụng</th>
@@ -87,7 +172,7 @@
                 @if (Model.InventorySummary.Count == 0)
                 {
                     <tr>
-                        <td colspan="10" class="text-center text-muted py-4">Chưa có dữ liệu tồn kho.</td>
+                        <td colspan="11" class="text-center text-muted py-4">Chưa có dữ liệu tồn kho.</td>
                     </tr>
                 }
                 else
@@ -101,6 +186,7 @@
                             <td>@item.Unit</td>
                             <td class="text-end">@(item.TotalOnHand ?? 0)</td>
                             <td class="text-end">@(item.TotalReserved ?? 0)</td>
+                            <td class="text-end fw-semibold text-primary">@(item.TotalSafetyReserve ?? 0)</td>
                             <td class="text-end text-danger">@(item.TotalDamaged ?? 0)</td>
                             <td class="text-end text-warning">@(item.TotalExpired ?? 0)</td>
                             <td class="text-end fw-bold text-success">@(item.TotalAvailable ?? 0)</td>
@@ -112,3 +198,165 @@
         </table>
     </div>
 </div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <script>
+        (function () {
+            const stockCanvas = document.getElementById("homeStockChart");
+            if (stockCanvas && window.Chart) {
+                const stockLabels = @Html.Raw(JsonSerializer.Serialize(Model.ItemStockChart.Select(x => $"{x.ItemName} ({x.Unit})")));
+                new Chart(stockCanvas, {
+                    type: "bar",
+                    data: {
+                        labels: stockLabels,
+                        datasets: [
+                            {
+                                label: "Khả dụng",
+                                data: @Html.Raw(JsonSerializer.Serialize(Model.ItemStockChart.Select(x => x.Available))),
+                                backgroundColor: "rgba(25, 135, 84, 0.85)"
+                            },
+                            {
+                                label: "Dự trữ phòng thiếu",
+                                data: @Html.Raw(JsonSerializer.Serialize(Model.ItemStockChart.Select(x => x.SafetyReserve))),
+                                backgroundColor: "rgba(102, 16, 242, 0.85)"
+                            },
+                            {
+                                label: "Đã giữ chỗ",
+                                data: @Html.Raw(JsonSerializer.Serialize(Model.ItemStockChart.Select(x => x.Reserved))),
+                                backgroundColor: "rgba(255, 193, 7, 0.85)"
+                            },
+                            {
+                                label: "Ngưỡng tối thiểu",
+                                type: "line",
+                                data: @Html.Raw(JsonSerializer.Serialize(Model.ItemStockChart.Select(x => x.MinStockAlert))),
+                                borderColor: "#dc3545",
+                                backgroundColor: "#dc3545",
+                                borderWidth: 2,
+                                tension: 0.2
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: { y: { beginAtZero: true } }
+                    }
+                });
+            }
+
+            const statusCanvas = document.getElementById("homeStatusChart");
+            if (statusCanvas && window.Chart) {
+                new Chart(statusCanvas, {
+                    type: "doughnut",
+                    data: {
+                        labels: @Html.Raw(JsonSerializer.Serialize(Model.RequestStatusCounts.Select(s => ReliefStatusHelper.GetStatusDisplay(s.Status).Label))),
+                        datasets: [{
+                            label: "Số yêu cầu",
+                            data: @Html.Raw(JsonSerializer.Serialize(Model.RequestStatusCounts.Select(s => s.Count))),
+                            backgroundColor: ["#ffc107", "#0d6efd", "#198754", "#6610f2", "#0dcaf0", "#dc3545", "#6c757d"]
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false
+                    }
+                });
+            }
+
+            async function refreshLiveDashboard() {
+                try {
+                    const [statusRes, reqRes] = await Promise.all([
+                        fetch("/api/emergency/status", { cache: "no-store" }),
+                        fetch("/api/emergency/requests?take=5", { cache: "no-store" })
+                    ]);
+
+                    if (statusRes.ok) {
+                        const st = await statusRes.json();
+                        const totalEl = document.getElementById("kpiTotalRequests");
+                        const availEl = document.getElementById("kpiAvailableUnits");
+                        const resEl = document.getElementById("kpiSafetyReserveUnits");
+                        if (totalEl && st.totalRequests != null) totalEl.textContent = Number(st.totalRequests).toLocaleString("vi-VN");
+                        if (availEl && st.totalAvailableUnits != null) availEl.textContent = Number(st.totalAvailableUnits).toLocaleString("vi-VN");
+                        if (resEl && st.totalSafetyReserveUnits != null) resEl.textContent = Number(st.totalSafetyReserveUnits).toLocaleString("vi-VN");
+                    }
+
+                    const tbody = document.getElementById("liveSosFeedBody");
+                    if (tbody && reqRes.ok) {
+                        const list = await reqRes.json();
+                        tbody.textContent = "";
+                        if (!Array.isArray(list) || list.length === 0) {
+                            const tr = document.createElement("tr");
+                            const td = document.createElement("td");
+                            td.colSpan = 6;
+                            td.className = "text-center text-muted py-3";
+                            td.textContent = "Chưa có tín hiệu SOS/Hotline nào.";
+                            tr.appendChild(td);
+                            tbody.appendChild(tr);
+                            return;
+                        }
+
+                        list.forEach(function (item) {
+                            const tr = document.createElement("tr");
+
+                            const tdCode = document.createElement("td");
+                            tdCode.className = "fw-semibold";
+                            tdCode.textContent = item.requestCode || ("#" + item.requestId);
+
+                            const tdArea = document.createElement("td");
+                            tdArea.textContent = item.areaName || "Chưa rõ";
+
+                            const tdDis = document.createElement("td");
+                            tdDis.textContent = (item.disasterType || "") + " (" + (item.affectedPeopleCount || 0) + " người)";
+
+                            const tdUrg = document.createElement("td");
+                            const badgeUrg = document.createElement("span");
+                            badgeUrg.className = Number(item.urgencyLevel) >= 3 ? "badge bg-danger" : "badge bg-warning text-dark";
+                            badgeUrg.textContent = "Mức " + item.urgencyLevel + "/4";
+                            tdUrg.appendChild(badgeUrg);
+
+                            const tdStatus = document.createElement("td");
+                            const badgeSt = document.createElement("span");
+                            badgeSt.className = "badge bg-secondary";
+                            badgeSt.textContent = item.status || "";
+                            tdStatus.appendChild(badgeSt);
+
+                            const tdAct = document.createElement("td");
+                            tdAct.className = "text-end text-nowrap";
+                            const link = document.createElement("a");
+                            link.href = "/ReliefRequests/Details/" + item.requestId;
+                            link.className = "btn btn-sm btn-outline-primary me-1";
+                            link.textContent = "Chi tiết";
+                            tdAct.appendChild(link);
+                            if (item.latitude != null && item.longitude != null) {
+                                const mapLink = document.createElement("a");
+                                mapLink.href = "https://www.google.com/maps?q=" + encodeURIComponent(item.latitude + "," + item.longitude);
+                                mapLink.target = "_blank";
+                                mapLink.rel = "noopener";
+                                mapLink.className = "btn btn-sm btn-outline-success";
+                                mapLink.textContent = "Maps";
+                                tdAct.appendChild(mapLink);
+                            }
+
+                            tr.appendChild(tdCode);
+                            tr.appendChild(tdArea);
+                            tr.appendChild(tdDis);
+                            tr.appendChild(tdUrg);
+                            tr.appendChild(tdStatus);
+                            tr.appendChild(tdAct);
+                            tbody.appendChild(tr);
+                        });
+                    }
+                } catch (_) {
+                    // Ignore transient network errors
+                }
+            }
+
+            if (document.getElementById("liveSosFeedBody")) {
+                refreshLiveDashboard();
+                setInterval(refreshLiveDashboard, 5000);
+                window.addEventListener("aidflow:sos-received", refreshLiveDashboard);
+            }
+        })();
+    </script>
+}

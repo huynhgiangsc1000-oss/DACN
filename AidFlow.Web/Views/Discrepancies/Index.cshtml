@@ -1,12 +1,16 @@
 @model AidFlow.Web.Models.ViewModels.ResolveDiscrepancyViewModel
 @{
     ViewData["Title"] = "Đối soát chênh lệch";
+    var canReturnStock = User.IsInRole("WAREHOUSE") || User.IsInRole("ADMIN");
+    var canMakeupAllocate = User.IsInRole("COORDINATOR") || User.IsInRole("ADMIN");
 }
 
 <div class="mb-3">
     <h2 class="mb-1">Đối soát chênh lệch</h2>
-    <p class="text-muted mb-0">Biên bản được tạo khi số lượng xuất và thực nhận khác nhau hoặc có hàng hỏng (QĐ11).</p>
+    <p class="text-muted mb-0">Biên bản được tạo khi số lượng xuất và thực nhận khác nhau hoặc có hàng hỏng (QĐ11). Có thể hoàn nhập về kho hoặc tạo phân bổ bù trực tiếp.</p>
 </div>
+
+<div asp-validation-summary="All" class="alert alert-danger" role="alert"></div>
 
 <div class="card shadow-sm">
     <div class="table-responsive">
@@ -20,7 +24,7 @@
                     <th class="text-end">Xuất / nhận</th>
                     <th>Nguyên nhân / xử lý</th>
                     <th>Trạng thái</th>
-                    <th></th>
+                    <th style="min-width: 300px;">Xử lý đối soát</th>
                 </tr>
             </thead>
             <tbody>
@@ -32,21 +36,53 @@
             {
                 @foreach (var report in Model.Reports)
                 {
+                    var matchingItem = report.DeliveryOrder.DeliveryItems
+                        .OrderBy(i => i.DeliveryItemId)
+                        .FirstOrDefault(i => i.SupplyItemId == report.SupplyItemId);
+                    var rawDiff = Math.Max(0, report.DiscrepancyQty ?? (report.IssuedQty - report.ActualReceivedQty));
+                    var defaultQty = rawDiff > 0
+                        ? rawDiff
+                        : (report.DiscrepancyType == "DAMAGED" && matchingItem is not null ? matchingItem.DamagedQty : 0);
+                    var maxQty = Math.Max(1, report.IssuedQty);
+
                     <tr>
                         <td><code>@report.ReportCode</code><br /><small>@report.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small></td>
                         <td>@report.DeliveryOrder.DeliveryCode<br /><small>@report.DeliveryOrder.Request.RequestCode</small></td>
-                        <td>@report.SupplyItem.ItemName</td>
+                        <td>@report.SupplyItem.ItemName <small class="text-muted">(@report.SupplyItem.Unit)</small></td>
                         <td><span class="badge bg-warning text-dark">@report.DiscrepancyType</span></td>
                         <td class="text-end">@report.IssuedQty / @report.ActualReceivedQty<br /><small>Chênh: @(report.DiscrepancyQty ?? 0)</small></td>
-                        <td><small>@report.Reason</small></td>
+                        <td><small style="white-space: pre-line;">@report.Reason</small></td>
                         <td><span class="badge @(report.ResolutionStatus == "OPEN" ? "bg-danger" : "bg-success")">@report.ResolutionStatus</span></td>
                         <td>
                             @if (report.ResolutionStatus == "OPEN")
                             {
-                                <form asp-action="Resolve" method="post" class="d-flex gap-1">
+                                <form asp-action="Resolve" method="post" class="d-flex flex-column gap-1">
                                     <input type="hidden" name="DiscrepancyId" value="@report.DiscrepancyId" />
-                                    <input name="ResolutionNote" class="form-control form-control-sm" placeholder="Kết quả xử lý" required maxlength="500" />
-                                    <button class="btn btn-sm btn-success text-nowrap" type="submit">Hoàn tất</button>
+                                    <select name="ResolutionAction" class="form-select form-select-sm resolution-action-select">
+                                        <option value="NOTE_ONLY">Chỉ chốt biên bản</option>
+                                        @if (canReturnStock && defaultQty > 0)
+                                        {
+                                            <option value="RETURN_TO_STOCK">Hoàn nhập về kho</option>
+                                        }
+                                        @if (canMakeupAllocate && defaultQty > 0)
+                                        {
+                                            <option value="CREATE_MAKEUP_ALLOCATION">Tạo phân bổ bù</option>
+                                        }
+                                    </select>
+                                    <div class="action-qty-wrap d-none">
+                                        <div class="input-group input-group-sm">
+                                            <span class="input-group-text">Số lượng</span>
+                                            <input type="number" name="ActionQty" class="form-control" min="1" max="@maxQty" value="@(defaultQty > 0 ? defaultQty : 1)" />
+                                        </div>
+                                    </div>
+                                    <div class="safety-reserve-wrap d-none form-check small mb-0">
+                                        <input type="checkbox" name="UseSafetyReserve" value="true" class="form-check-input" id="safety-@report.DiscrepancyId" />
+                                        <label class="form-check-label" for="safety-@report.DiscrepancyId">Huy động dự trữ phòng thiếu nếu thiếu</label>
+                                    </div>
+                                    <div class="d-flex gap-1">
+                                        <input name="ResolutionNote" class="form-control form-control-sm" placeholder="Kết quả xử lý..." required maxlength="500" />
+                                        <button class="btn btn-sm btn-success text-nowrap" type="submit">Hoàn tất</button>
+                                    </div>
                                 </form>
                             }
                             else
@@ -61,3 +97,20 @@
         </table>
     </div>
 </div>
+
+@section Scripts {
+    <script>
+        document.querySelectorAll(".resolution-action-select").forEach(function (select) {
+            function syncControls() {
+                const form = select.closest("form");
+                const qtyWrap = form.querySelector(".action-qty-wrap");
+                const safetyWrap = form.querySelector(".safety-reserve-wrap");
+                const val = select.value;
+                qtyWrap.classList.toggle("d-none", val === "NOTE_ONLY");
+                safetyWrap.classList.toggle("d-none", val !== "CREATE_MAKEUP_ALLOCATION");
+            }
+            select.addEventListener("change", syncControls);
+            syncControls();
+        });
+    </script>
+}

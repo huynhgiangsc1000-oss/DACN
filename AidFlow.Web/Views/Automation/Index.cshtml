@@ -1,0 +1,219 @@
+@model AidFlow.Web.Services.Interfaces.AutomationOverviewDto
+@{
+    ViewData["Title"] = "Trung tâm Tự động hóa";
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h2 class="mb-0">Trung tâm Tự động hóa (Gói 2)</h2>
+        <div class="text-muted small">Giám sát SLA thời gian thực, điều chuyển bù tồn liên kho &amp; gom cụm điểm nóng GPS</div>
+    </div>
+    <form asp-action="ScanNow" method="post" class="d-inline">
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-primary">Quét tự động ngay</button>
+    </form>
+</div>
+
+@if (TempData["Success"] is string okMsg)
+{
+    <div class="alert alert-success alert-dismissible fade show" role="alert">
+        @okMsg
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+}
+@if (TempData["Error"] is string errMsg)
+{
+    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+        @errMsg
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+}
+
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card border-danger h-100">
+            <div class="card-body">
+                <div class="text-muted small">Yêu cầu quá hạn SLA</div>
+                <div class="display-6 fw-bold text-danger">@Model.SlaBreachCount</div>
+                <div class="small text-muted">Cảnh báo điều phối khi quá hạn theo mức khẩn cấp</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-warning h-100">
+            <div class="card-body">
+                <div class="text-muted small">Đề xuất bù kho đang chờ</div>
+                <div class="display-6 fw-bold text-warning">@Model.ProposedTransferCount</div>
+                <div class="small text-muted">Điều chuyển từ kho dư thừa gần nhất &amp; khôi phục dự trữ</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-info h-100">
+            <div class="card-body">
+                <div class="text-muted small">Cụm điểm nóng GPS</div>
+                <div class="display-6 fw-bold text-info">@Model.HotspotClusterCount</div>
+                <div class="small text-muted">Gom nhóm yêu cầu gần nhau để gộp chuyến vận chuyển</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header bg-light fw-semibold">
+        1. Giám sát SLA yêu cầu cứu trợ (@Model.SlaBreaches.Count)
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Mã yêu cầu</th>
+                    <th>Khu vực</th>
+                    <th>Thiên tai</th>
+                    <th>Mức khẩn cấp</th>
+                    <th>Trạng thái</th>
+                    <th>Thời gian trôi qua</th>
+                    <th>Quá hạn SLA</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.SlaBreaches.Count == 0)
+                {
+                    <tr>
+                        <td colspan="7" class="text-center text-muted py-3">Không có yêu cầu nào quá hạn SLA.</td>
+                    </tr>
+                }
+                else
+                {
+                    foreach (var b in Model.SlaBreaches)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@b.RequestCode</td>
+                            <td>@b.AreaName</td>
+                            <td>@b.DisasterType</td>
+                            <td><span class="badge bg-danger">Mức @b.UrgencyLevel/4</span></td>
+                            <td><span class="badge bg-secondary">@b.Status</span></td>
+                            <td>@b.ElapsedMinutes phút / SLA @b.SlaLimitMinutes phút</td>
+                            <td class="text-danger fw-bold">+@b.OverdueMinutes phút</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header bg-light fw-semibold">
+        2. Đề xuất điều chuyển liên kho tự động (@Model.TransferProposals.Count)
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Mã phiếu</th>
+                    <th>Kho nguồn → Kho nhận</th>
+                    <th>Mặt hàng</th>
+                    <th>Số lượng</th>
+                    <th>Lý do hệ thống đề xuất</th>
+                    <th>Trạng thái</th>
+                    <th class="text-end">Thao tác</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.TransferProposals.Count == 0)
+                {
+                    <tr>
+                        <td colspan="7" class="text-center text-muted py-3">Các kho đều đang đủ định mức an toàn.</td>
+                    </tr>
+                }
+                else
+                {
+                    foreach (var p in Model.TransferProposals)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@p.TransferCode</td>
+                            <td>
+                                <div>@p.FromWarehouseName → <strong>@p.ToWarehouseName</strong></div>
+                                <div class="small text-muted">Khoảng cách: @p.DistanceKm.ToString("0.#") km</div>
+                            </td>
+                            <td>@p.ItemName <span class="text-muted">(@p.Unit)</span></td>
+                            <td class="fw-bold">@p.Quantity</td>
+                            <td class="small">@p.Reason</td>
+                            <td>
+                                @if (p.Status == "PROPOSED")
+                                {
+                                    <span class="badge bg-warning text-dark">CHỜ DUYỆT</span>
+                                }
+                                else if (p.Status == "COMPLETED")
+                                {
+                                    <span class="badge bg-success">ĐÃ CHUYỂN</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary">@p.Status</span>
+                                }
+                            </td>
+                            <td class="text-end text-nowrap">
+                                @if (p.Status == "PROPOSED")
+                                {
+                                    <form asp-action="ExecuteTransfer" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@p.TransferId" />
+                                        <button type="submit" class="btn btn-sm btn-success">Duyệt chuyển kho</button>
+                                    </form>
+                                    <form asp-action="CancelTransfer" method="post" class="d-inline ms-1">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@p.TransferId" />
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary">Hủy</button>
+                                    </form>
+                                }
+                                else if (p.ExecutedAt.HasValue)
+                                {
+                                    <span class="small text-muted">@p.ExecutedAt.Value.ToLocalTime().ToString("dd/MM HH:mm")</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header bg-light fw-semibold">
+        3. Cụm điểm nóng GPS &amp; gợi ý gộp chuyến (@Model.HotspotClusters.Count)
+    </div>
+    <div class="card-body">
+        @if (Model.HotspotClusters.Count == 0)
+        {
+            <div class="text-muted text-center py-2">Chưa phát hiện cụm yêu cầu trùng vùng GPS gần đây.</div>
+        }
+        else
+        {
+            <div class="row g-3">
+                @foreach (var c in Model.HotspotClusters)
+                {
+                    <div class="col-md-6">
+                        <div class="border rounded p-3 h-100 bg-light">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <strong>@c.CenterAreaName (@c.ClusterKey)</strong>
+                                <span class="badge bg-info text-dark">@c.RequestCount yêu cầu · @c.TotalAffectedPeople người</span>
+                            </div>
+                            <div class="small text-primary mb-2">@c.ConsolidationSuggestion</div>
+                            <div class="small">
+                                @foreach (var r in c.Requests)
+                                {
+                                    <span class="badge bg-white text-dark border me-1 mb-1">
+                                        @r.RequestCode · @r.DisasterType · Mức @r.UrgencyLevel
+                                    </span>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>

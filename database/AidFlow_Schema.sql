@@ -125,17 +125,18 @@ CREATE TABLE dbo.InventoryBatches (
     ReservedQty     INT NOT NULL DEFAULT 0,        -- QĐ06: Đã giữ chỗ cho yêu cầu đã phân bổ
     DamagedQty      INT NOT NULL DEFAULT 0,        -- QĐ08: Hàng hư hỏng (không được phân bổ)
     ExpiredQty      INT NOT NULL DEFAULT 0,        -- QĐ08: Hàng hết hạn (không được phân bổ)
-    AvailableQty    AS (OnHandQty - ReservedQty - DamagedQty - ExpiredQty) PERSISTED,
+    SafetyReserveQty INT NOT NULL DEFAULT 0,       -- Hàng dự trữ phòng thiếu (chỉ xuất khi huy động khẩn)
+    AvailableQty    AS (OnHandQty - ReservedQty - DamagedQty - ExpiredQty - SafetyReserveQty) PERSISTED,
     RowVer          ROWVERSION NOT NULL,           -- Chống xung đột khi phân bổ đồng thời
     UpdatedAt       DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
     CONSTRAINT FK_InventoryBatches_Warehouses FOREIGN KEY (WarehouseId) REFERENCES dbo.Warehouses(WarehouseId),
     CONSTRAINT FK_InventoryBatches_SupplyItems FOREIGN KEY (SupplyItemId) REFERENCES dbo.SupplyItems(SupplyItemId),
     CONSTRAINT CK_InventoryBatches_NonNegative CHECK (
-        OnHandQty >= 0 AND ReservedQty >= 0 AND DamagedQty >= 0 AND ExpiredQty >= 0
+        OnHandQty >= 0 AND ReservedQty >= 0 AND DamagedQty >= 0 AND ExpiredQty >= 0 AND SafetyReserveQty >= 0
     ),
     -- QĐ05 & QĐ06 & QĐ08: Không cho phép giữ chỗ/xuất vượt quá tồn khả dụng
     CONSTRAINT CK_InventoryBatches_Available CHECK (
-        (OnHandQty - ReservedQty - DamagedQty - ExpiredQty) >= 0
+        (OnHandQty - ReservedQty - DamagedQty - ExpiredQty - SafetyReserveQty) >= 0
     )
 );
 
@@ -144,7 +145,7 @@ CREATE TABLE dbo.InventoryTransactions (
     TransactionId   BIGINT IDENTITY(1,1) PRIMARY KEY,
     TransactionCode VARCHAR(50) NOT NULL UNIQUE,
     BatchId         INT NOT NULL,
-    TransactionType VARCHAR(30) NOT NULL,          -- IMPORT, EXPORT, ADJUST, RESERVE, RELEASE_RESERVE, MARK_DAMAGED, MARK_EXPIRED
+    TransactionType VARCHAR(30) NOT NULL,          -- IMPORT, EXPORT, ADJUST, RESERVE, RELEASE_RESERVE, MARK_DAMAGED, MARK_EXPIRED, SAFETY_RESERVE
     Quantity        INT NOT NULL,
     BeforeOnHand    INT NOT NULL,
     AfterOnHand     INT NOT NULL,
@@ -157,7 +158,7 @@ CREATE TABLE dbo.InventoryTransactions (
     CONSTRAINT FK_InvTrans_Users FOREIGN KEY (PerformedBy) REFERENCES dbo.Users(UserId),
     CONSTRAINT CK_InvTrans_Qty CHECK (Quantity > 0),
     CONSTRAINT CK_InvTrans_Type CHECK (
-        TransactionType IN ('IMPORT', 'EXPORT', 'ADJUST', 'RESERVE', 'RELEASE_RESERVE', 'MARK_DAMAGED', 'MARK_EXPIRED')
+        TransactionType IN ('IMPORT', 'EXPORT', 'ADJUST', 'RESERVE', 'RELEASE_RESERVE', 'MARK_DAMAGED', 'MARK_EXPIRED', 'SAFETY_RESERVE')
     )
 );
 
@@ -372,7 +373,7 @@ CREATE TABLE dbo.DiscrepancyReports (
 CREATE TABLE dbo.AiAdvisoryLogs (
     AiLogId             BIGINT IDENTITY(1,1) PRIMARY KEY,
     RequestId           INT NULL,
-    AdvisoryType        VARCHAR(30) NOT NULL,      -- CLASSIFY, SUMMARIZE, PRIORITY, ALLOCATION, DUPLICATE_CHECK
+    AdvisoryType        VARCHAR(30) NOT NULL,      -- CLASSIFY, SUMMARIZE, PRIORITY, ALLOCATION, DUPLICATE_CHECK, DANGER_EQUIPMENT
     InputPromptSummary  NVARCHAR(1000) NULL,
     SuggestedResultJson NVARCHAR(MAX) NOT NULL,
     ConfidenceScore     DECIMAL(5,4) NULL,
@@ -382,7 +383,7 @@ CREATE TABLE dbo.AiAdvisoryLogs (
     CreatedAt           DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
     CONSTRAINT FK_AiLogs_Requests FOREIGN KEY (RequestId) REFERENCES dbo.ReliefRequests(RequestId),
     CONSTRAINT FK_AiLogs_Users FOREIGN KEY (ReviewedBy) REFERENCES dbo.Users(UserId),
-    CONSTRAINT CK_AiLogs_Type CHECK (AdvisoryType IN ('CLASSIFY', 'SUMMARIZE', 'PRIORITY', 'ALLOCATION', 'DUPLICATE_CHECK'))
+    CONSTRAINT CK_AiLogs_Type CHECK (AdvisoryType IN ('CLASSIFY', 'SUMMARIZE', 'PRIORITY', 'ALLOCATION', 'DUPLICATE_CHECK', 'DANGER_EQUIPMENT'))
 );
 
 CREATE TABLE dbo.Notifications (
@@ -426,8 +427,9 @@ SELECT
     si.Unit,
     SUM(ib.OnHandQty)    AS TotalOnHand,
     SUM(ib.ReservedQty)  AS TotalReserved,
-    SUM(ib.DamagedQty)   AS TotalDamaged,
-    SUM(ib.ExpiredQty)   AS TotalExpired,
+    SUM(ib.DamagedQty)       AS TotalDamaged,
+    SUM(ib.ExpiredQty)       AS TotalExpired,
+    SUM(ib.SafetyReserveQty) AS TotalSafetyReserve,
     SUM(CASE
         WHEN ib.ExpiryDate IS NOT NULL AND ib.ExpiryDate < CAST(GETDATE() AS DATE) THEN 0
         ELSE ib.AvailableQty

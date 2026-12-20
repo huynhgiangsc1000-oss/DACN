@@ -56,13 +56,20 @@
             </div>
 
             <div class="row g-3">
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <label asp-for="Quantity" class="form-label"></label>
                     <input asp-for="Quantity" type="number" min="1" class="form-control" />
                     <span asp-validation-for="Quantity" class="text-danger small"></span>
                 </div>
 
-                <div class="col-md-8">
+                <div class="col-md-3">
+                    <label asp-for="SafetyReserveQty" class="form-label"></label>
+                    <input asp-for="SafetyReserveQty" type="number" min="0" class="form-control" />
+                    <span asp-validation-for="SafetyReserveQty" class="text-danger small"></span>
+                    <div class="form-text">Phần hàng khóa lại để dự phòng khi thiếu hàng khẩn cấp.</div>
+                </div>
+
+                <div class="col-md-6">
                     <label asp-for="Note" class="form-label"></label>
                     <input asp-for="Note" class="form-control" placeholder="Nguồn tiếp nhận, chứng từ nhập kho..." />
                     <span asp-validation-for="Note" class="text-danger small"></span>

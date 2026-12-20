@@ -60,6 +60,7 @@ public class InventoryService : IInventoryService
             TotalReserved = v.TotalReserved ?? 0,
             TotalDamaged = v.TotalDamaged ?? 0,
             TotalExpired = v.TotalExpired ?? 0,
+            TotalSafetyReserve = v.TotalSafetyReserve ?? 0,
             TotalAvailable = v.TotalAvailable ?? 0,
             NearestExpiryDate = v.NearestExpiryDate
         }).ToList();
@@ -88,7 +89,7 @@ public class InventoryService : IInventoryService
 
         var batches = batchEntities.Select(b =>
         {
-            var rawAvailable = b.AvailableQty ?? (b.OnHandQty - b.ReservedQty - b.DamagedQty - b.ExpiredQty);
+            var rawAvailable = b.AvailableQty ?? (b.OnHandQty - b.ReservedQty - b.DamagedQty - b.ExpiredQty - b.SafetyReserveQty);
             var isExpired = b.ExpiryDate.HasValue && b.ExpiryDate.Value < today && rawAvailable > 0;
             var available = isExpired ? 0 : rawAvailable;
             var isExpiringSoon = b.ExpiryDate.HasValue && b.ExpiryDate.Value >= today && b.ExpiryDate.Value <= soonCutoff && available > 0;
@@ -107,6 +108,7 @@ public class InventoryService : IInventoryService
                 ReservedQty = b.ReservedQty,
                 DamagedQty = b.DamagedQty,
                 ExpiredQty = b.ExpiredQty,
+                SafetyReserveQty = b.SafetyReserveQty,
                 AvailableQty = available,
                 IsExpired = isExpired,
                 IsExpiringSoon = isExpiringSoon
@@ -116,6 +118,7 @@ public class InventoryService : IInventoryService
         var lowStockCount = summaryRows.Count(r => r.IsLowStock);
         var expiringSoonCount = batches.Count(b => b.IsExpiringSoon);
         var expiredBatchCount = batches.Count(b => b.IsExpired);
+        var totalSafetyReserveUnits = summaryRows.Sum(r => r.TotalSafetyReserve);
 
         if (alertFilter == "LOW_STOCK")
         {
@@ -134,6 +137,7 @@ public class InventoryService : IInventoryService
             LowStockCount = lowStockCount,
             ExpiringSoonCount = expiringSoonCount,
             ExpiredBatchCount = expiredBatchCount,
+            TotalSafetyReserveUnits = totalSafetyReserveUnits,
             SummaryRows = summaryRows,
             Batches = batches,
             Warehouses = await GetWarehouseSelectListAsync(cancellationToken),
@@ -152,10 +156,16 @@ public class InventoryService : IInventoryService
             return new ServiceResult(false, "Số lượng nhập phải lớn hơn 0.");
         }
 
+        if (model.SafetyReserveQty < 0 || model.SafetyReserveQty > model.Quantity)
+        {
+            return new ServiceResult(false, "Số lượng dự trữ phòng thiếu phải từ 0 đến bằng số lượng nhập.");
+        }
+
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
 
         InventoryBatch batch;
         int beforeOnHand;
+        int beforeSafetyReserve;
 
         if (model.ExistingBatchId.HasValue)
         {
@@ -169,7 +179,9 @@ public class InventoryService : IInventoryService
 
             batch = existing;
             beforeOnHand = batch.OnHandQty;
+            beforeSafetyReserve = batch.SafetyReserveQty;
             batch.OnHandQty += model.Quantity;
+            batch.SafetyReserveQty += model.SafetyReserveQty;
             batch.UpdatedAt = DateTime.UtcNow;
         }
         else
@@ -187,6 +199,7 @@ public class InventoryService : IInventoryService
             }
 
             beforeOnHand = 0;
+            beforeSafetyReserve = 0;
             batch = new InventoryBatch
             {
                 BatchCode = batchCode,
@@ -198,6 +211,7 @@ public class InventoryService : IInventoryService
                 ReservedQty = 0,
                 DamagedQty = 0,
                 ExpiredQty = 0,
+                SafetyReserveQty = model.SafetyReserveQty,
                 UpdatedAt = DateTime.UtcNow
             };
 
@@ -206,6 +220,12 @@ public class InventoryService : IInventoryService
         }
 
         var transCode = await GenerateUniqueTransactionCodeAsync("IMP", cancellationToken);
+        var importNote = string.IsNullOrWhiteSpace(model.Note) ? "Nhập kho hàng cứu trợ" : model.Note.Trim();
+        if (model.SafetyReserveQty > 0)
+        {
+            importNote = $"{importNote} (trích {model.SafetyReserveQty} vào dự trữ phòng thiếu)";
+        }
+
         var invTrans = new InventoryTransaction
         {
             TransactionCode = transCode,
@@ -217,10 +237,29 @@ public class InventoryService : IInventoryService
             ReferenceType = "MANUAL",
             PerformedBy = performedBy,
             PerformedAt = DateTime.UtcNow,
-            Note = string.IsNullOrWhiteSpace(model.Note) ? "Nhập kho hàng cứu trợ" : model.Note.Trim()
+            Note = importNote.Length > 500 ? importNote[..500] : importNote
         };
 
         _context.InventoryTransactions.Add(invTrans);
+
+        if (model.SafetyReserveQty > 0)
+        {
+            var reserveTransCode = await GenerateUniqueTransactionCodeAsync("SAF", cancellationToken);
+            _context.InventoryTransactions.Add(new InventoryTransaction
+            {
+                TransactionCode = reserveTransCode,
+                BatchId = batch.BatchId,
+                TransactionType = "SAFETY_RESERVE",
+                Quantity = model.SafetyReserveQty,
+                BeforeOnHand = batch.OnHandQty,
+                AfterOnHand = batch.OnHandQty,
+                ReferenceType = "MANUAL",
+                PerformedBy = performedBy,
+                PerformedAt = DateTime.UtcNow,
+                Note = $"Trích lập dự trữ phòng thiếu khi nhập kho ({beforeSafetyReserve} → {batch.SafetyReserveQty})"
+            });
+        }
+
         await _context.SaveChangesAsync(cancellationToken);
 
         await _auditLogService.LogAsync(
@@ -228,8 +267,8 @@ public class InventoryService : IInventoryService
             "IMPORT",
             "InventoryBatches",
             batch.BatchId.ToString(),
-            oldData: new { OnHandQty = beforeOnHand },
-            newData: new { batch.BatchCode, OnHandQty = batch.OnHandQty, AddedQty = model.Quantity },
+            oldData: new { OnHandQty = beforeOnHand, SafetyReserveQty = beforeSafetyReserve },
+            newData: new { batch.BatchCode, OnHandQty = batch.OnHandQty, AddedQty = model.Quantity, SafetyReserveQty = batch.SafetyReserveQty },
             reason: invTrans.Note,
             ipAddress: ipAddress,
             cancellationToken: cancellationToken);
@@ -262,7 +301,9 @@ public class InventoryService : IInventoryService
             ReservedQty = batch.ReservedQty,
             DamagedQty = batch.DamagedQty,
             ExpiredQty = batch.ExpiredQty,
-            NewOnHandQty = batch.OnHandQty
+            CurrentSafetyReserveQty = batch.SafetyReserveQty,
+            NewOnHandQty = batch.OnHandQty,
+            NewSafetyReserveQty = batch.SafetyReserveQty
         };
     }
 
@@ -280,52 +321,84 @@ public class InventoryService : IInventoryService
             return new ServiceResult(false, "Không tìm thấy lô hàng.");
         }
 
-        var minAllowed = batch.ReservedQty + batch.DamagedQty + batch.ExpiredQty;
+        if (model.NewSafetyReserveQty < 0)
+        {
+            return new ServiceResult(false, "Số lượng dự trữ phòng thiếu không được âm.");
+        }
+
+        var minAllowed = batch.ReservedQty + batch.DamagedQty + batch.ExpiredQty + model.NewSafetyReserveQty;
         if (model.NewOnHandQty < minAllowed)
         {
             return new ServiceResult(
                 false,
-                $"Thực tồn mới ({model.NewOnHandQty}) không được nhỏ hơn tổng đã giữ chỗ + hỏng + hết hạn ({minAllowed}).");
+                $"Thực tồn mới ({model.NewOnHandQty}) không được nhỏ hơn tổng đã giữ chỗ + hỏng + hết hạn + dự trữ phòng thiếu mới ({minAllowed}).");
         }
 
-        if (model.NewOnHandQty == batch.OnHandQty)
+        if (model.NewOnHandQty == batch.OnHandQty && model.NewSafetyReserveQty == batch.SafetyReserveQty)
         {
-            return new ServiceResult(false, "Thực tồn mới không thay đổi so với hiện tại.");
+            return new ServiceResult(false, "Thực tồn và số lượng dự trữ phòng thiếu không thay đổi so với hiện tại.");
         }
 
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
 
         var beforeOnHand = batch.OnHandQty;
+        var beforeSafetyReserve = batch.SafetyReserveQty;
         var diffQty = Math.Abs(model.NewOnHandQty - beforeOnHand);
+        var safetyDiff = Math.Abs(model.NewSafetyReserveQty - beforeSafetyReserve);
 
         batch.OnHandQty = model.NewOnHandQty;
+        batch.SafetyReserveQty = model.NewSafetyReserveQty;
         batch.UpdatedAt = DateTime.UtcNow;
 
-        var transCode = await GenerateUniqueTransactionCodeAsync("ADJ", cancellationToken);
-        var invTrans = new InventoryTransaction
+        if (diffQty > 0)
         {
-            TransactionCode = transCode,
-            BatchId = batch.BatchId,
-            TransactionType = "ADJUST",
-            Quantity = diffQty,
-            BeforeOnHand = beforeOnHand,
-            AfterOnHand = batch.OnHandQty,
-            ReferenceType = "MANUAL",
-            PerformedBy = performedBy,
-            PerformedAt = DateTime.UtcNow,
-            Note = model.Note.Trim()
-        };
+            var transCode = await GenerateUniqueTransactionCodeAsync("ADJ", cancellationToken);
+            _context.InventoryTransactions.Add(new InventoryTransaction
+            {
+                TransactionCode = transCode,
+                BatchId = batch.BatchId,
+                TransactionType = "ADJUST",
+                Quantity = diffQty,
+                BeforeOnHand = beforeOnHand,
+                AfterOnHand = batch.OnHandQty,
+                ReferenceType = "MANUAL",
+                PerformedBy = performedBy,
+                PerformedAt = DateTime.UtcNow,
+                Note = model.Note.Trim()
+            });
+        }
 
-        _context.InventoryTransactions.Add(invTrans);
+        if (safetyDiff > 0)
+        {
+            var safetyCode = await GenerateUniqueTransactionCodeAsync("SAF", cancellationToken);
+            var actionDesc = model.NewSafetyReserveQty > beforeSafetyReserve
+                ? $"Tăng dự trữ phòng thiếu ({beforeSafetyReserve} → {model.NewSafetyReserveQty})"
+                : $"Huy động dự trữ phòng thiếu ({beforeSafetyReserve} → {model.NewSafetyReserveQty})";
+            var safetyNote = $"{actionDesc}: {model.Note.Trim()}";
+            _context.InventoryTransactions.Add(new InventoryTransaction
+            {
+                TransactionCode = safetyCode,
+                BatchId = batch.BatchId,
+                TransactionType = "SAFETY_RESERVE",
+                Quantity = safetyDiff,
+                BeforeOnHand = batch.OnHandQty,
+                AfterOnHand = batch.OnHandQty,
+                ReferenceType = "MANUAL",
+                PerformedBy = performedBy,
+                PerformedAt = DateTime.UtcNow,
+                Note = safetyNote.Length > 500 ? safetyNote[..500] : safetyNote
+            });
+        }
+
         await _context.SaveChangesAsync(cancellationToken);
 
         await _auditLogService.LogAsync(
             performedBy,
-            "ADJUST",
+            diffQty > 0 ? "ADJUST" : "SAFETY_RESERVE",
             "InventoryBatches",
             batch.BatchId.ToString(),
-            oldData: new { OnHandQty = beforeOnHand },
-            newData: new { OnHandQty = batch.OnHandQty },
+            oldData: new { OnHandQty = beforeOnHand, SafetyReserveQty = beforeSafetyReserve },
+            newData: new { OnHandQty = batch.OnHandQty, SafetyReserveQty = batch.SafetyReserveQty },
             reason: model.Note.Trim(),
             ipAddress: ipAddress,
             cancellationToken: cancellationToken);
@@ -350,7 +423,7 @@ public class InventoryService : IInventoryService
             return null;
         }
 
-        var available = batch.AvailableQty ?? (batch.OnHandQty - batch.ReservedQty - batch.DamagedQty - batch.ExpiredQty);
+        var available = batch.AvailableQty ?? (batch.OnHandQty - batch.ReservedQty - batch.DamagedQty - batch.ExpiredQty - batch.SafetyReserveQty);
         var actionType = defaultActionType is "MARK_EXPIRED" or "MARK_DAMAGED"
             ? defaultActionType
             : "MARK_DAMAGED";
@@ -391,7 +464,7 @@ public class InventoryService : IInventoryService
             return new ServiceResult(false, "Không tìm thấy lô hàng.");
         }
 
-        var available = batch.OnHandQty - batch.ReservedQty - batch.DamagedQty - batch.ExpiredQty;
+        var available = batch.OnHandQty - batch.ReservedQty - batch.DamagedQty - batch.ExpiredQty - batch.SafetyReserveQty;
         if (model.Quantity > available)
         {
             return new ServiceResult(

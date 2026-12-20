@@ -40,6 +40,14 @@ public class CreateReliefRequestViewModel : IValidatableObject
     [Display(Name = "Địa chỉ chi tiết")]
     public string AddressDetail { get; set; } = string.Empty;
 
+    [Range(typeof(decimal), "-90", "90", ErrorMessage = "Vĩ độ phải từ -90 đến 90.")]
+    [Display(Name = "Vĩ độ (Google Maps)")]
+    public decimal? Latitude { get; set; }
+
+    [Range(typeof(decimal), "-180", "180", ErrorMessage = "Kinh độ phải từ -180 đến 180.")]
+    [Display(Name = "Kinh độ (Google Maps)")]
+    public decimal? Longitude { get; set; }
+
     [Required(ErrorMessage = "Vui lòng nhập loại sự cố / thiên tai.")]
     [StringLength(80)]
     [Display(Name = "Loại thiên tai / sự cố")]
@@ -100,6 +108,15 @@ public class TimelineStepViewModel
     public bool IsCurrent { get; set; }
 }
 
+public class ManualSupplyOptionViewModel
+{
+    public int SupplyItemId { get; set; }
+    public string ItemName { get; set; } = string.Empty;
+    public string Unit { get; set; } = string.Empty;
+    public int TotalAvailable { get; set; }
+    public int TotalSafetyReserve { get; set; }
+}
+
 public class ReliefRequestDetailsViewModel
 {
     public ReliefRequest Request { get; set; } = null!;
@@ -107,4 +124,5 @@ public class ReliefRequestDetailsViewModel
     public bool CanEditAsRequester { get; set; }
     public bool CanVerify { get; set; }
     public bool CanApprove { get; set; }
+    public List<ManualSupplyOptionViewModel> AvailableSupplyItems { get; set; } = new();
 }

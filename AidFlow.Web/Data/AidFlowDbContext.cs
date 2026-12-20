@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using AidFlow.Web.Models.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -63,6 +63,8 @@ public partial class AidFlowDbContext : DbContext
     public virtual DbSet<VwRequestStatisticsByArea> VwRequestStatisticsByAreas { get; set; }
 
     public virtual DbSet<Warehouse> Warehouses { get; set; }
+
+    public virtual DbSet<WarehouseTransferProposal> WarehouseTransferProposals { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -282,7 +284,7 @@ public partial class AidFlowDbContext : DbContext
 
             entity.HasIndex(e => e.BatchCode, "UQ__Inventor__B22ADA8EBFD4BBDA").IsUnique();
 
-            entity.Property(e => e.AvailableQty).HasComputedColumnSql("((([OnHandQty]-[ReservedQty])-[DamagedQty])-[ExpiredQty])", true);
+            entity.Property(e => e.AvailableQty).HasComputedColumnSql("((((([OnHandQty]-[ReservedQty])-[DamagedQty])-[ExpiredQty])-[SafetyReserveQty]))", true);
             entity.Property(e => e.BatchCode)
                 .HasMaxLength(50)
                 .IsUnicode(false);
@@ -668,6 +670,60 @@ public partial class AidFlowDbContext : DbContext
             entity.HasOne(d => d.ManagerUser).WithMany(p => p.Warehouses)
                 .HasForeignKey(d => d.ManagerUserId)
                 .HasConstraintName("FK_Warehouses_Users");
+        });
+
+        modelBuilder.Entity<WarehouseTransferProposal>(entity =>
+        {
+            entity.HasKey(e => e.TransferId);
+
+            entity.HasIndex(e => e.TransferCode)
+                .IsUnique();
+
+            entity.Property(e => e.TransferCode)
+                .HasMaxLength(50)
+                .IsUnicode(false);
+
+            entity.Property(e => e.Reason)
+                .HasMaxLength(300);
+
+            entity.Property(e => e.DistanceKm)
+                .HasColumnType("decimal(8, 2)")
+                .HasDefaultValue(0m);
+
+            entity.Property(e => e.Status)
+                .HasMaxLength(20)
+                .IsUnicode(false)
+                .HasDefaultValue("PROPOSED");
+
+            entity.Property(e => e.CreatedAt)
+                .HasPrecision(0)
+                .HasDefaultValueSql("(sysdatetime())");
+
+            entity.Property(e => e.ExecutedAt)
+                .HasPrecision(0);
+
+            entity.HasOne(d => d.FromWarehouse)
+                .WithMany()
+                .HasForeignKey(d => d.FromWarehouseId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_WarehouseTransfers_FromWarehouse");
+
+            entity.HasOne(d => d.ToWarehouse)
+                .WithMany()
+                .HasForeignKey(d => d.ToWarehouseId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_WarehouseTransfers_ToWarehouse");
+
+            entity.HasOne(d => d.SupplyItem)
+                .WithMany()
+                .HasForeignKey(d => d.SupplyItemId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_WarehouseTransfers_SupplyItem");
+
+            entity.HasOne(d => d.ExecutedByUser)
+                .WithMany()
+                .HasForeignKey(d => d.ExecutedByUserId)
+                .HasConstraintName("FK_WarehouseTransfers_ExecutedBy");
         });
 
         OnModelCreatingPartial(modelBuilder);

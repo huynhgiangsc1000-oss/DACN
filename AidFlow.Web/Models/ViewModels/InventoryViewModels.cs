@@ -18,6 +18,7 @@ public class InventorySummaryRowViewModel
     public int TotalReserved { get; set; }
     public int TotalDamaged { get; set; }
     public int TotalExpired { get; set; }
+    public int TotalSafetyReserve { get; set; }
     public int TotalAvailable { get; set; }
     public DateOnly? NearestExpiryDate { get; set; }
     public bool IsLowStock => TotalAvailable <= MinStockAlert;
@@ -37,6 +38,7 @@ public class InventoryBatchRowViewModel
     public int ReservedQty { get; set; }
     public int DamagedQty { get; set; }
     public int ExpiredQty { get; set; }
+    public int SafetyReserveQty { get; set; }
     public int AvailableQty { get; set; }
     public bool IsExpired { get; set; }
     public bool IsExpiringSoon { get; set; }
@@ -50,6 +52,7 @@ public class InventoryIndexViewModel
     public int LowStockCount { get; set; }
     public int ExpiringSoonCount { get; set; }
     public int ExpiredBatchCount { get; set; }
+    public int TotalSafetyReserveUnits { get; set; }
     public List<InventorySummaryRowViewModel> SummaryRows { get; set; } = new();
     public List<InventoryBatchRowViewModel> Batches { get; set; } = new();
     public IEnumerable<SelectListItem> Warehouses { get; set; } = Enumerable.Empty<SelectListItem>();
@@ -82,6 +85,10 @@ public class ImportInventoryViewModel : IValidatableObject
     [Display(Name = "Số lượng nhập")]
     public int Quantity { get; set; } = 1;
 
+    [Range(0, 10_000_000, ErrorMessage = "Số lượng dự trữ phòng thiếu không hợp lệ.")]
+    [Display(Name = "Trích vào dự trữ phòng thiếu")]
+    public int SafetyReserveQty { get; set; } = 0;
+
     [StringLength(500)]
     [Display(Name = "Ghi chú nhập kho")]
     public string? Note { get; set; }
@@ -103,6 +110,10 @@ public class ImportInventoryViewModel : IValidatableObject
                 yield return new ValidationResult("Vui lòng chọn mặt hàng.", new[] { nameof(SupplyItemId) });
             }
         }
+        if (SafetyReserveQty > Quantity)
+        {
+            yield return new ValidationResult("Số lượng trích dự trữ phòng thiếu không được vượt quá số lượng nhập.", new[] { nameof(SafetyReserveQty) });
+        }
     }
 }
 
@@ -117,12 +128,17 @@ public class AdjustInventoryViewModel
     public int ReservedQty { get; set; }
     public int DamagedQty { get; set; }
     public int ExpiredQty { get; set; }
+    public int CurrentSafetyReserveQty { get; set; }
     public int MinimumAllowedOnHand => ReservedQty + DamagedQty + ExpiredQty;
 
     [Required(ErrorMessage = "Vui lòng nhập số lượng thực tồn mới.")]
     [Range(0, 10_000_000, ErrorMessage = "Số lượng thực tồn không hợp lệ.")]
     [Display(Name = "Thực tồn mới sau kiểm kê")]
     public int NewOnHandQty { get; set; }
+
+    [Range(0, 10_000_000, ErrorMessage = "Số lượng dự trữ phòng thiếu không hợp lệ.")]
+    [Display(Name = "Số lượng dự trữ phòng thiếu mới")]
+    public int NewSafetyReserveQty { get; set; }
 
     [Required(ErrorMessage = "Vui lòng nhập lý do điều chỉnh kiểm kê.")]
     [StringLength(500)]

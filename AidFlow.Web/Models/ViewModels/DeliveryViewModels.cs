@@ -58,9 +58,18 @@ public class DeliveryQuantityLineViewModel
 
 public class ResolveDiscrepancyViewModel
 {
+    [BindNever, ValidateNever]
     public List<DiscrepancyReport> Reports { get; set; } = new();
     public int DiscrepancyId { get; set; }
 
-    [Required, StringLength(500)]
+    [Required]
+    public string ResolutionAction { get; set; } = "NOTE_ONLY";
+
+    [Range(1, 1_000_000, ErrorMessage = "Số lượng thực hiện phải lớn hơn 0.")]
+    public int? ActionQty { get; set; }
+
+    public bool UseSafetyReserve { get; set; }
+
+    [Required(ErrorMessage = "Vui lòng nhập kết quả xử lý."), StringLength(500)]
     public string ResolutionNote { get; set; } = string.Empty;
 }

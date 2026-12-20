@@ -3,11 +3,18 @@
     ViewData["Title"] = "Điều phối và phân bổ";
 }
 
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div>
         <h2 class="mb-1">Điều phối &amp; phân bổ hàng cứu trợ</h2>
-        <p class="text-muted mb-0">Chỉ yêu cầu đã phê duyệt hoặc đang được phân bổ được hiển thị (QĐ03).</p>
+        <p class="text-muted mb-0">
+            Hỗ trợ tự động chọn kho gần nhất + FEFO (#1), phân bổ hàng loạt theo độ ưu tiên &amp; Fair-Share (#2) và tự lập sẵn phiếu xuất kho (#3).
+        </p>
     </div>
+    <form asp-action="BatchFairShare" method="post" class="d-inline"
+          onsubmit="return confirm('Tự động phân bổ toàn bộ yêu cầu chưa đủ hàng theo thứ tự Mức khẩn cấp (4 → 1) + chia công bằng Fair-Share và lập sẵn phiếu xuất kho?');">
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-success fw-semibold">Phân bổ hàng loạt (Ưu tiên + Fair-Share)</button>
+    </form>
 </div>
 
 <div class="card shadow-sm">
@@ -47,12 +54,64 @@
                         <td>
                             @foreach (var plan in request.AllocationPlans.OrderByDescending(a => a.CreatedAt))
                             {
-                                <div class="mb-1">
-                                    <code>@plan.AllocationCode</code>
-                                    <span class="badge bg-secondary">@plan.Status</span>
-                                    @if (plan.Status == "CONFIRMED" && !plan.StockIssueVouchers.Any())
+                                var hasIssued = plan.StockIssueVouchers.Any(v => v.Status == "ISSUED");
+                                <div class="mb-2 pb-2 border-bottom">
+                                    <div class="d-flex flex-wrap align-items-center gap-1">
+                                        <code>@plan.AllocationCode</code>
+                                        @if (plan.Status == "DRAFT")
+                                        {
+                                            <span class="badge bg-warning text-dark">NHÁP</span>
+                                        }
+                                        else if (plan.Status == "CONFIRMED")
+                                        {
+                                            <span class="badge bg-primary">ĐÃ GIỮ CHỖ</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-secondary">@plan.Status</span>
+                                        }
+
+                                        @if (plan.StockIssueVouchers.Count > 0)
+                                        {
+                                            <a asp-controller="StockIssues" asp-action="Index" class="badge bg-success text-decoration-none">
+                                                @plan.StockIssueVouchers.Count phiếu xuất
+                                            </a>
+                                        }
+                                    </div>
+
+                                    @if (plan.AllocationItems.Count > 0)
                                     {
-                                        <form asp-action="Cancel" method="post" class="d-inline-flex ms-1">
+                                        <div class="small text-muted mt-1">
+                                            @foreach (var ai in plan.AllocationItems.Take(4))
+                                            {
+                                                <span class="me-2">• @ai.SupplyItem.ItemName: <strong>@ai.AllocatedQty</strong> (@ai.Batch.Warehouse.WarehouseCode)</span>
+                                            }
+                                            @if (plan.AllocationItems.Count > 4)
+                                            {
+                                                <span>… (+@(plan.AllocationItems.Count - 4))</span>
+                                            }
+                                        </div>
+                                    }
+
+                                    @if (plan.Status == "DRAFT")
+                                    {
+                                        <div class="d-flex flex-wrap gap-1 mt-1">
+                                            <form asp-action="ConfirmDraft" method="post" class="d-inline">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="id" value="@plan.AllocationId" />
+                                                <button type="submit" class="btn btn-sm btn-success">Xác nhận &amp; Tạo phiếu xuất</button>
+                                            </form>
+                                            <form asp-action="CancelDraft" method="post" class="d-inline">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="id" value="@plan.AllocationId" />
+                                                <button type="submit" class="btn btn-sm btn-outline-secondary">Hủy nháp</button>
+                                            </form>
+                                        </div>
+                                    }
+                                    else if (plan.Status == "CONFIRMED" && !hasIssued)
+                                    {
+                                        <form asp-action="Cancel" method="post" class="d-inline-flex mt-1">
+                                            @Html.AntiForgeryToken()
                                             <input type="hidden" name="id" value="@plan.AllocationId" />
                                             <input name="reason" value="Điều chỉnh phương án phân bổ" class="form-control form-control-sm me-1" required maxlength="500" aria-label="Lý do hủy giữ chỗ" />
                                             <button type="submit" class="btn btn-sm btn-outline-danger">Hủy giữ chỗ</button>
@@ -62,7 +121,21 @@
                             }
                         </td>
                         <td class="text-end">
-                            <a asp-action="Create" asp-route-requestId="@request.RequestId" class="btn btn-sm btn-primary">Lập phương án</a>
+                            <div class="d-flex flex-column gap-1 align-items-end">
+                                <form asp-action="AutoAllocate" method="post" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="requestId" value="@request.RequestId" />
+                                    <input type="hidden" name="autoConfirm" value="false" />
+                                    <button type="submit" class="btn btn-sm btn-outline-primary text-nowrap">Đề xuất tự động (Nháp)</button>
+                                </form>
+                                <form asp-action="AutoAllocate" method="post" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="requestId" value="@request.RequestId" />
+                                    <input type="hidden" name="autoConfirm" value="true" />
+                                    <button type="submit" class="btn btn-sm btn-primary text-nowrap">Tự động phân bổ ngay</button>
+                                </form>
+                                <a asp-action="Create" asp-route-requestId="@request.RequestId" class="btn btn-sm btn-outline-secondary text-nowrap">Lập tay</a>
+                            </div>
                         </td>
                     </tr>
                 }

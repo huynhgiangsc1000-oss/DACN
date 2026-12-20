@@ -95,6 +95,7 @@ public class InventoryController : Controller
                 model.ReservedQty = reloaded.ReservedQty;
                 model.DamagedQty = reloaded.DamagedQty;
                 model.ExpiredQty = reloaded.ExpiredQty;
+                model.CurrentSafetyReserveQty = reloaded.CurrentSafetyReserveQty;
             }
             return View(model);
         }
@@ -119,6 +120,7 @@ public class InventoryController : Controller
                 model.ReservedQty = reloaded.ReservedQty;
                 model.DamagedQty = reloaded.DamagedQty;
                 model.ExpiredQty = reloaded.ExpiredQty;
+                model.CurrentSafetyReserveQty = reloaded.CurrentSafetyReserveQty;
             }
             return View(model);
         }

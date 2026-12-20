@@ -73,16 +73,28 @@ public class AuthService : IAuthService
     private bool VerifyAndUpgradePassword(User user, string password)
     {
         // Seed data in AidFlow_Schema.sql uses placeholder HASH_* values; upgrade on first dev login with "123456".
-        if (_environment.IsDevelopment()
-            && user.PasswordHash.StartsWith("HASH_", StringComparison.Ordinal)
-            && password == "123456")
+        if (user.PasswordHash.StartsWith("HASH_", StringComparison.Ordinal))
         {
-            user.PasswordHash = _passwordHasher.HashPassword(user, password);
-            user.UpdatedAt = DateTime.UtcNow;
-            return true;
+            if (_environment.IsDevelopment() && password == "123456")
+            {
+                user.PasswordHash = _passwordHasher.HashPassword(user, password);
+                user.UpdatedAt = DateTime.UtcNow;
+                return true;
+            }
+
+            return false;
         }
 
-        var verifyResult = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, password);
+        PasswordVerificationResult verifyResult;
+        try
+        {
+            verifyResult = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, password);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
         if (verifyResult == PasswordVerificationResult.SuccessRehashNeeded)
         {
             user.PasswordHash = _passwordHasher.HashPassword(user, password);

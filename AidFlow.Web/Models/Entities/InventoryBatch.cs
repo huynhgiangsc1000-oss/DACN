@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace AidFlow.Web.Models.Entities;
@@ -24,6 +24,8 @@ public partial class InventoryBatch
     public int DamagedQty { get; set; }
 
     public int ExpiredQty { get; set; }
+
+    public int SafetyReserveQty { get; set; }
 
     public int? AvailableQty { get; set; }
 

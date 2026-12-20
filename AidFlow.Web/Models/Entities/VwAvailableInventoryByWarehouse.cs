@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace AidFlow.Web.Models.Entities;
@@ -26,6 +26,8 @@ public partial class VwAvailableInventoryByWarehouse
     public int? TotalDamaged { get; set; }
 
     public int? TotalExpired { get; set; }
+
+    public int? TotalSafetyReserve { get; set; }
 
     public int? TotalAvailable { get; set; }
 

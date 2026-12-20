@@ -1,10 +1,13 @@
 @model AidFlow.Web.Models.ViewModels.ReliefRequestDetailsViewModel
+@using System.Text.Json
 @using AidFlow.Web.Helpers
 @{
     var r = Model.Request;
     ViewData["Title"] = $"Chi tiết {r.RequestCode}";
     var st = ReliefStatusHelper.GetStatusDisplay(r.Status);
     var urg = ReliefStatusHelper.GetUrgencyDisplay(r.UrgencyLevel);
+    var mapLat = r.Latitude ?? r.Area.Latitude;
+    var mapLng = r.Longitude ?? r.Area.Longitude;
 }
 
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -79,7 +82,21 @@
                     <dt class="col-sm-4">Khu vực</dt>
                     <dd class="col-sm-8">@r.Area.AreaName (@r.Area.Province)</dd>
                     <dt class="col-sm-4">Địa chỉ</dt>
-                    <dd class="col-sm-8">@r.AddressDetail</dd>
+                    <dd class="col-sm-8">
+                        @r.AddressDetail
+                        @if (mapLat.HasValue && mapLng.HasValue)
+                        {
+                            var latStr = mapLat.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            var lngStr = mapLng.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            <div class="mt-1 d-flex flex-wrap gap-2">
+                                <a target="_blank" rel="noopener" href="https://www.google.com/maps?q=@latStr,@lngStr" class="btn btn-sm btn-outline-success">Xem trên Google Maps</a>
+                                @if (User.IsInRole("COORDINATOR") || User.IsInRole("WAREHOUSE") || User.IsInRole("ADMIN"))
+                                {
+                                    <a asp-controller="Reports" asp-action="Map" asp-route-requestId="@r.RequestId" class="btn btn-sm btn-outline-primary">Dò trên bản đồ điều phối</a>
+                                }
+                            </div>
+                        }
+                    </dd>
                     <dt class="col-sm-4">Liên hệ</dt>
                     <dd class="col-sm-8">@r.ContactName - @r.ContactPhone</dd>
                     <dt class="col-sm-4">Loại thiên tai</dt>
@@ -125,6 +142,414 @@
     </div>
 </div>
 
+@if ((User.IsInRole("COORDINATOR") || User.IsInRole("VERIFIER") || User.IsInRole("WAREHOUSE") || User.IsInRole("ADMIN"))
+    && r.Status is not ("COMPLETED" or "CANCELLED" or "REJECTED"))
+{
+    var disasterOptions = new[] { "Bão lũ ngập sâu", "Hỏa hoạn", "Sạt lở đất", "Cần cứu hộ y tế" };
+    var latestVer = r.RequestVerifications
+        .OrderByDescending(x => x.VerifiedAt)
+        .ThenByDescending(x => x.VerificationId)
+        .FirstOrDefault();
+    var isUnreachableNow = latestVer is not null
+        && latestVer.VerificationResult == "NEED_MORE_INFO"
+        && (latestVer.Notes ?? string.Empty).Contains("Không nghe máy", StringComparison.OrdinalIgnoreCase);
+    <div id="callbackBox" class="card border-warning shadow-sm mb-4">
+        <div class="card-header bg-warning bg-opacity-25 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h6 class="mb-0 fw-bold text-dark">Cập nhật kết quả gọi lại xác minh nạn nhân</h6>
+                <small class="text-muted">Sau khi gọi cho @r.ContactName (@r.ContactPhone), chọn 1 trong 3 kết quả xử lý bên dưới</small>
+            </div>
+            <button type="button"
+                    class="btn btn-sm btn-success"
+                    data-phone="@r.ContactPhone"
+                    data-name="@r.ContactName"
+                    data-subtitle="Gọi lại xác minh @r.RequestCode"
+                    data-request-id="@r.RequestId"
+                    onclick="window.openAidFlowCallFromBtn(this)">
+                Gọi lại (@r.ContactPhone)
+            </button>
+        </div>
+        <div class="card-body">
+            @if (isUnreachableNow)
+            {
+                <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div class="small">
+                        <strong>Mất liên lạc / Không nghe máy:</strong> Hệ thống đang giữ gói sơ ứng và khoanh vùng tìm kiếm theo tọa độ GPS cuối chốt lúc <strong>@r.CreatedAt.ToLocalTime().ToString("HH:mm dd/MM/yyyy")</strong>.
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        @if (User.IsInRole("COORDINATOR") || User.IsInRole("WAREHOUSE") || User.IsInRole("ADMIN"))
+                        {
+                            <a asp-controller="Reports" asp-action="Map" asp-route-requestId="@r.RequestId" class="btn btn-sm btn-dark text-warning border-warning fw-semibold">Dò vị trí GPS trên bản đồ vệ tinh</a>
+                        }
+                        @if (mapLat.HasValue && mapLng.HasValue)
+                        {
+                            var cbLatStr = mapLat.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            var cbLngStr = mapLng.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            <a target="_blank" rel="noopener" href="https://www.google.com/maps?q=@cbLatStr,@cbLngStr" class="btn btn-sm btn-outline-success">Mở Google Maps</a>
+                        }
+                    </div>
+                </div>
+            }
+            <form asp-controller="ReliefRequests" asp-action="ProcessCallback" method="post" class="row g-2 align-items-end mb-3">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="requestId" value="@r.RequestId" />
+                <input type="hidden" name="outcome" value="CONFIRMED" />
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1">Loại sự cố thực tế</label>
+                    <select name="disasterType" class="form-select form-select-sm">
+                        @foreach (var opt in disasterOptions)
+                        {
+                            if (string.Equals(r.DisasterType, opt, StringComparison.OrdinalIgnoreCase))
+                            {
+                                <option value="@opt" selected>@opt</option>
+                            }
+                            else
+                            {
+                                <option value="@opt">@opt</option>
+                            }
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold mb-1">Số người thực tế</label>
+                    <input type="number" name="affectedPeopleCount" min="1" max="100000" value="@r.AffectedPeopleCount" class="form-control form-control-sm" required />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">Ghi chú hiện trường sau khi gọi</label>
+                    <input type="text" name="notes" class="form-control form-control-sm" placeholder="VD: Cháy nhà trọ, có khói độc và người mắc kẹt..." />
+                </div>
+                <div class="col-md-3 d-grid">
+                    <button type="submit" class="btn btn-sm btn-success fw-semibold">Cập nhật &amp; AI phân bổ bổ sung</button>
+                </div>
+            </form>
+
+            <div class="d-flex flex-wrap gap-2 pt-2 border-top">
+                <form asp-controller="ReliefRequests" asp-action="ProcessCallback" method="post" class="d-inline">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="requestId" value="@r.RequestId" />
+                    <input type="hidden" name="outcome" value="NO_ANSWER" />
+                    <button type="submit" class="btn btn-sm btn-warning">Không nghe máy — Giữ gói sơ ứng &amp; Nhắc xuất kho</button>
+                </form>
+
+                <form asp-controller="ReliefRequests" asp-action="ProcessCallback" method="post" class="d-inline"
+                      onsubmit="return confirm('Xác nhận hủy yêu cầu và hoàn trả toàn bộ hàng giữ chỗ về kho?');">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="requestId" value="@r.RequestId" />
+                    <input type="hidden" name="outcome" value="FALSE_ALARM" />
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Báo nhầm / Đã an toàn — Hủy &amp; Trả hàng về kho</button>
+                </form>
+            </div>
+        </div>
+    </div>
+}
+
+@if ((User.IsInRole("COORDINATOR") || User.IsInRole("VERIFIER") || User.IsInRole("ADMIN"))
+    && r.Status is not ("COMPLETED" or "CANCELLED" or "REJECTED"))
+{
+    var manualDisasterOptions = new List<string> { "Bão lũ ngập sâu", "Hỏa hoạn", "Sạt lở đất", "Cần cứu hộ y tế" };
+    if (!string.IsNullOrWhiteSpace(r.DisasterType)
+        && !manualDisasterOptions.Any(o => string.Equals(o, r.DisasterType, StringComparison.OrdinalIgnoreCase)))
+    {
+        manualDisasterOptions.Insert(0, r.DisasterType);
+    }
+    var urgencyOptions = new (byte Level, string Text)[]
+    {
+        (1, "Mức 1 — Thấp"),
+        (2, "Mức 2 — Trung bình"),
+        (3, "Mức 3 — Cao"),
+        (4, "Mức 4 — Khẩn cấp")
+    };
+
+    <div id="manualFieldAssessmentBox" class="card border-primary shadow-sm mb-4">
+        <div class="card-header bg-primary bg-opacity-10 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h6 class="mb-0 fw-bold text-primary">Admin / Điều phối chốt mức nguy hiểm &amp; Bổ sung vật tư thủ công (QĐ13)</h6>
+                <small class="text-muted">Sau khi định vị hiện trường hoặc nhận tin từ đội cứu hộ, tự chốt mức nguy hiểm (1–4) và nhập vật tư phát sinh để giữ chỗ &amp; xuất kho ngay.</small>
+            </div>
+        </div>
+        <div class="card-body">
+            <form asp-controller="ReliefRequests" asp-action="ManualFieldAssessment" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="requestId" value="@r.RequestId" />
+
+                <div class="row g-2 mb-3">
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold mb-1">Mức nguy hiểm chốt (1–4)</label>
+                        <select name="urgencyLevel" class="form-select form-select-sm">
+                            @foreach (var opt in urgencyOptions)
+                            {
+                                if (r.UrgencyLevel == opt.Level)
+                                {
+                                    <option value="@opt.Level" selected>@opt.Text</option>
+                                }
+                                else
+                                {
+                                    <option value="@opt.Level">@opt.Text</option>
+                                }
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold mb-1">Loại sự cố</label>
+                        <select name="disasterType" class="form-select form-select-sm">
+                            @foreach (var opt in manualDisasterOptions)
+                            {
+                                if (string.Equals(r.DisasterType, opt, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <option value="@opt" selected>@opt</option>
+                                }
+                                else
+                                {
+                                    <option value="@opt">@opt</option>
+                                }
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-semibold mb-1">Số người thực tế</label>
+                        <input type="number" name="affectedPeopleCount" min="1" max="1000000" value="@r.AffectedPeopleCount" class="form-control form-control-sm" required />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold mb-1">Ghi chú đánh giá thực địa</label>
+                        <input type="text" name="notes" class="form-control form-control-sm" placeholder="VD: Đội cứu hộ báo hẻm sâu cần thêm bình oxy và băng ca..." />
+                    </div>
+                </div>
+
+                <div class="border rounded p-3 bg-light-subtle mb-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <strong class="small">Bổ sung vật tư thủ công từ danh mục kho</strong>
+                        <button type="button" id="addManualSupplyRowBtn" class="btn btn-sm btn-outline-primary">+ Thêm dòng vật tư</button>
+                    </div>
+                    <div id="manualSupplyRows" class="d-flex flex-column gap-2">
+                        <div class="row g-2 align-items-center manual-supply-row">
+                            <div class="col-md-7">
+                                <select name="supplyItemIds" class="form-select form-select-sm">
+                                    <option value="0">-- Không thêm vật tư (chỉ chốt mức nguy hiểm) --</option>
+                                    @foreach (var item in Model.AvailableSupplyItems)
+                                    {
+                                        <option value="@item.SupplyItemId">@item.ItemName (@item.Unit) · Khả dụng: @item.TotalAvailable · Dự trữ: @item.TotalSafetyReserve</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <input type="number" name="quantities" min="1" max="100000" value="1" class="form-control form-control-sm" placeholder="Số lượng" />
+                            </div>
+                            <div class="col-md-2 d-grid">
+                                <button type="button" class="btn btn-sm btn-outline-danger remove-manual-supply-row">×</button>
+                            </div>
+                        </div>
+                    </div>
+                    <template id="manualSupplyRowTemplate">
+                        <div class="row g-2 align-items-center manual-supply-row">
+                            <div class="col-md-7">
+                                <select name="supplyItemIds" class="form-select form-select-sm">
+                                    <option value="0">-- Chọn vật tư cần bổ sung --</option>
+                                    @foreach (var item in Model.AvailableSupplyItems)
+                                    {
+                                        <option value="@item.SupplyItemId">@item.ItemName (@item.Unit) · Khả dụng: @item.TotalAvailable · Dự trữ: @item.TotalSafetyReserve</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <input type="number" name="quantities" min="1" max="100000" value="1" class="form-control form-control-sm" placeholder="Số lượng" />
+                            </div>
+                            <div class="col-md-2 d-grid">
+                                <button type="button" class="btn btn-sm btn-outline-danger remove-manual-supply-row">×</button>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="autoAllocManual" name="autoAllocateAndCreateVoucher" value="true" checked />
+                        <input type="hidden" name="autoAllocateAndCreateVoucher" value="false" />
+                        <label class="form-check-label small" for="autoAllocManual">
+                            Tự động giữ chỗ kho gần nhất (FEFO) &amp; lập sẵn phiếu xuất kho bổ sung
+                        </label>
+                    </div>
+                    <button type="submit" class="btn btn-sm btn-primary fw-semibold">Chốt mức nguy hiểm &amp; Bổ sung vật tư</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            const container = document.getElementById("manualSupplyRows");
+            const template = document.getElementById("manualSupplyRowTemplate");
+            const addBtn = document.getElementById("addManualSupplyRowBtn");
+            if (!container || !template || !addBtn) return;
+
+            addBtn.addEventListener("click", function () {
+                const clone = template.content.cloneNode(true);
+                container.appendChild(clone);
+            });
+
+            container.addEventListener("click", function (e) {
+                const removeBtn = e.target.closest(".remove-manual-supply-row");
+                if (!removeBtn) return;
+                const rows = container.querySelectorAll(".manual-supply-row");
+                if (rows.length > 1) {
+                    removeBtn.closest(".manual-supply-row").remove();
+                } else {
+                    const selectEl = rows[0].querySelector("select");
+                    const qtyEl = rows[0].querySelector("input[type='number']");
+                    if (selectEl) selectEl.value = "0";
+                    if (qtyEl) qtyEl.value = "1";
+                }
+            });
+        })();
+    </script>
+}
+
+@{
+    var activeAllocations = r.AllocationPlans
+        .Where(a => a.Status != "CANCELLED")
+        .OrderByDescending(a => a.CreatedAt)
+        .ToList();
+
+    double CalcDistKm(decimal lat1, decimal lon1, decimal lat2, decimal lon2)
+    {
+        const double rKm = 6371.0;
+        var dLat = ((double)lat2 - (double)lat1) * Math.PI / 180.0;
+        var dLon = ((double)lon2 - (double)lon1) * Math.PI / 180.0;
+        var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
+                Math.Cos((double)lat1 * Math.PI / 180.0) * Math.Cos((double)lat2 * Math.PI / 180.0) *
+                Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+        return Math.Round(rKm * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a)), 1);
+    }
+}
+
+@if (activeAllocations.Count > 0)
+{
+    var whGroups = activeAllocations
+        .SelectMany(a => a.AllocationItems.Select(i => new { Alloc = a, Item = i }))
+        .GroupBy(x => x.Item.Batch.WarehouseId)
+        .Select(g => new
+        {
+            Warehouse = g.First().Item.Batch.Warehouse,
+            AllocCodes = g.Select(x => x.Alloc.AllocationCode).Distinct().ToList(),
+            VoucherCount = g.SelectMany(x => x.Alloc.StockIssueVouchers).Count(v => v.WarehouseId == g.Key),
+            Items = g.Select(x => x.Item).ToList()
+        })
+        .ToList();
+
+    <div class="card border-primary shadow-sm mb-4">
+        <div class="card-header bg-primary bg-opacity-10 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h6 class="mb-0 fw-bold text-primary">Kho gần nhất đã phân bổ &amp; Liên hệ Thủ kho</h6>
+                <small class="text-muted">Lệnh giữ chỗ đã tự động gửi sang hàng đợi Thủ kho và thông báo SignalR</small>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                @if (User.IsInRole("WAREHOUSE") || User.IsInRole("ADMIN"))
+                {
+                    <a asp-controller="StockIssues" asp-action="Index" class="btn btn-sm btn-primary">Mở Xuất kho</a>
+                }
+                @if (User.IsInRole("DELIVERY") || User.IsInRole("WAREHOUSE") || User.IsInRole("COORDINATOR") || User.IsInRole("ADMIN"))
+                {
+                    <a asp-controller="Deliveries" asp-action="Index" class="btn btn-sm btn-outline-success">Mở Giao hàng</a>
+                }
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                @foreach (var grp in whGroups)
+                {
+                    var wh = grp.Warehouse;
+                    var mgr = wh.ManagerUser;
+                    var distKm = (mapLat.HasValue && mapLng.HasValue && wh.Latitude.HasValue && wh.Longitude.HasValue)
+                        ? CalcDistKm(mapLat.Value, mapLng.Value, wh.Latitude.Value, wh.Longitude.Value)
+                        : (double?)null;
+                    var dirUrl = (mapLat.HasValue && mapLng.HasValue && wh.Latitude.HasValue && wh.Longitude.HasValue)
+                        ? $"https://www.google.com/maps/dir/?api=1&origin={wh.Latitude.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)},{wh.Longitude.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}&destination={mapLat.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)},{mapLng.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}&travelmode=driving"
+                        : null;
+
+                    <div class="col-md-12">
+                        <div class="border rounded p-3 bg-light">
+                            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                                <div>
+                                    <h6 class="mb-1 fw-bold">
+                                        @wh.WarehouseName <span class="badge bg-secondary">@wh.WarehouseCode</span>
+                                        @if (distKm.HasValue)
+                                        {
+                                            <span class="badge bg-info text-dark">Cách @distKm.Value.ToString("0.#") km</span>
+                                        }
+                                    </h6>
+                                    <div class="small text-muted">@wh.Address</div>
+                                    <div class="small mt-1">
+                                        <strong>Thủ kho phụ trách:</strong> @(mgr?.FullName ?? "Nhân viên kho")
+                                        @if (!string.IsNullOrWhiteSpace(mgr?.PhoneNumber))
+                                        {
+                                            <span> · SĐT: <strong>@mgr.PhoneNumber</strong></span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(mgr?.Email))
+                                        {
+                                            <span> · Email: @mgr.Email</span>
+                                        }
+                                    </div>
+                                    <div class="small text-muted">Mã phân bổ: @string.Join(", ", grp.AllocCodes)</div>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    @if (!string.IsNullOrWhiteSpace(mgr?.PhoneNumber))
+                                    {
+                                        <button type="button"
+                                                class="btn btn-sm btn-success"
+                                                data-phone="@mgr.PhoneNumber"
+                                                data-name="@(mgr.FullName ?? "Thủ kho phụ trách")"
+                                                data-subtitle="Liên hệ @wh.WarehouseName (@r.RequestCode)"
+                                                data-request-id="0"
+                                                onclick="window.openAidFlowCallFromBtn(this)">
+                                            Gọi Thủ kho (@mgr.PhoneNumber)
+                                        </button>
+                                    }
+                                    @if (User.IsInRole("COORDINATOR") || User.IsInRole("WAREHOUSE") || User.IsInRole("ADMIN"))
+                                    {
+                                        <form asp-controller="ReliefRequests" asp-action="NotifyWarehouse" method="post" class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="requestId" value="@r.RequestId" />
+                                            <input type="hidden" name="warehouseId" value="@wh.WarehouseId" />
+                                            <button type="submit" class="btn btn-sm btn-warning">Gửi lệnh nhắc xuất kho ngay</button>
+                                        </form>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(dirUrl))
+                                    {
+                                        <a href="@dirUrl" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success">Chỉ đường Kho → Hiện trường</a>
+                                    }
+                                </div>
+                            </div>
+
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered bg-white mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Mặt hàng giữ chỗ</th>
+                                            <th>Mã lô</th>
+                                            <th class="text-end">SL phân bổ</th>
+                                            <th class="text-end">Đã xuất</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var item in grp.Items)
+                                        {
+                                            <tr>
+                                                <td>@item.SupplyItem.ItemName <small class="text-muted">(@item.SupplyItem.Unit)</small></td>
+                                                <td><code>@item.Batch.BatchCode</code></td>
+                                                <td class="text-end fw-semibold">@item.AllocatedQty</td>
+                                                <td class="text-end">@item.IssuedQty</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
 <div class="row g-4">
     <div class="col-md-6">
         <div class="card shadow-sm">
@@ -154,12 +579,17 @@
         @if (User.IsInRole("VERIFIER") || User.IsInRole("COORDINATOR") || User.IsInRole("ADMIN"))
         {
             <div class="card shadow-sm mt-4">
-                <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                    <strong>Gợi ý AI tham khảo (QĐ13)</strong>
-                    <small class="text-muted">Mô tả thiệt hại sẽ được gửi tới nhà cung cấp AI; không nhập thông tin cá nhân nhạy cảm. AI chỉ gợi ý.</small>
+                <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <strong>Phân tích &amp; Gợi ý AI (QĐ13)</strong>
+                    <small class="text-muted">Phân tích mức độ nguy hiểm, thiết bị cần thiết &amp; đối chiếu dự trữ kho. Con người quyết định cuối cùng.</small>
                 </div>
                 <div class="card-body">
                     <div class="d-flex flex-wrap gap-2 mb-3">
+                        <form asp-controller="AiAdvisories" asp-action="Suggest" method="post">
+                            <input type="hidden" name="requestId" value="@r.RequestId" />
+                            <input type="hidden" name="advisoryType" value="DANGER_EQUIPMENT" />
+                            <button class="btn btn-sm btn-danger" type="submit">Phân tích nguy hiểm &amp; Thiết bị</button>
+                        </form>
                         @foreach (var type in new[] { ("CLASSIFY", "Phân loại"), ("SUMMARIZE", "Tóm tắt"), ("PRIORITY", "Gợi ý ưu tiên"), ("DUPLICATE_CHECK", "Kiểm tra trùng"), ("ALLOCATION", "Gợi ý phân bổ") })
                         {
                             <form asp-controller="AiAdvisories" asp-action="Suggest" method="post">
@@ -171,28 +601,166 @@
                     </div>
                     @if (r.AiAdvisoryLogs.Count == 0)
                     {
-                        <p class="text-muted mb-0">Chưa có gợi ý. Cần cấu hình nhà cung cấp AI trước khi sử dụng.</p>
+                        <p class="text-muted mb-0">Chưa có phân tích AI. Bấm <strong>Phân tích nguy hiểm &amp; Thiết bị</strong> để đánh giá rủi ro và danh sách thiết bị cần chuẩn bị.</p>
                     }
                     else
                     {
                         @foreach (var log in r.AiAdvisoryLogs.OrderByDescending(x => x.CreatedAt))
                         {
-                            <div class="border rounded p-3 mb-2">
-                                <div class="d-flex justify-content-between">
-                                    <strong>@log.AdvisoryType</strong>
+                            JsonDocument? parsedDoc = null;
+                            try
+                            {
+                                parsedDoc = JsonDocument.Parse(log.SuggestedResultJson);
+                            }
+                            catch (JsonException)
+                            {
+                                parsedDoc = null;
+                            }
+
+                            <div class="border rounded p-3 mb-3 bg-light-subtle">
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                                    <div>
+                                        <strong>@ReliefStatusHelper.GetAdvisoryTypeLabel(log.AdvisoryType)</strong>
+                                        @if (log.ConfidenceScore.HasValue)
+                                        {
+                                            <span class="badge bg-info text-dark ms-1">Độ tin cậy: @((log.ConfidenceScore.Value * 100m).ToString("0"))%</span>
+                                        }
+                                    </div>
                                     <small class="text-muted">@log.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small>
                                 </div>
-                                <pre class="small text-wrap mb-2">@log.SuggestedResultJson</pre>
-                                @if (log.IsAcceptedByHuman.HasValue)
+
+                                @if (parsedDoc is not null)
                                 {
-                                    <span class="badge @(log.IsAcceptedByHuman.Value ? "bg-success" : "bg-secondary")">
-                                        @(log.IsAcceptedByHuman.Value ? "Đã áp dụng" : "Đã bỏ qua")
-                                    </span>
-                                    <small class="text-muted ms-2">@log.ReviewedByNavigation?.FullName</small>
+                                    var root = parsedDoc.RootElement;
+                                    var dangerLevel = root.TryGetProperty("dangerLevel", out var dlProp) && dlProp.TryGetInt32(out var dlVal) ? dlVal : 0;
+                                    var riskScore = root.TryGetProperty("riskScore", out var rsProp) && rsProp.TryGetInt32(out var rsVal) ? rsVal : 0;
+                                    var dangerLabel = root.TryGetProperty("dangerLabel", out var dlabProp) ? dlabProp.GetString() : null;
+                                    var suggestionText = root.TryGetProperty("suggestion", out var sugProp) ? sugProp.GetString() : null;
+                                    var rationaleText = root.TryGetProperty("rationale", out var ratProp) ? ratProp.GetString() : null;
+                                    var reserveAdvice = root.TryGetProperty("safetyReserveAdvice", out var resProp) ? resProp.GetString() : null;
+                                    var sourceText = root.TryGetProperty("source", out var srcProp) ? srcProp.GetString() : null;
+
+                                    if (!string.IsNullOrWhiteSpace(sourceText))
+                                    {
+                                        <div class="small text-muted mb-2">Nguồn: <code>@sourceText</code></div>
+                                    }
+
+                                    if (dangerLevel > 0)
+                                    {
+                                        var dangerBadge = dangerLevel switch
+                                        {
+                                            4 => "bg-danger",
+                                            3 => "bg-warning text-dark",
+                                            2 => "bg-info text-dark",
+                                            _ => "bg-secondary"
+                                        };
+                                        var barColor = dangerLevel >= 4 ? "bg-danger" : dangerLevel == 3 ? "bg-warning" : "bg-info";
+                                        <div class="mb-2">
+                                            <div class="d-flex justify-content-between align-items-center small mb-1">
+                                                <span>Mức độ nguy hiểm: <span class="badge @dangerBadge">@(dangerLabel ?? $"Mức {dangerLevel}") (@dangerLevel/4)</span></span>
+                                                <strong>Điểm rủi ro: @riskScore/100</strong>
+                                            </div>
+                                            <div class="progress" style="height: 8px;">
+                                                <div class="progress-bar @barColor" style="width: @riskScore%"></div>
+                                            </div>
+                                        </div>
+                                    }
+
+                                    if (!string.IsNullOrWhiteSpace(suggestionText))
+                                    {
+                                        <div class="mb-1"><strong>Đánh giá:</strong> @suggestionText</div>
+                                    }
+                                    if (!string.IsNullOrWhiteSpace(rationaleText))
+                                    {
+                                        <div class="small text-muted mb-2"><strong>Căn cứ:</strong> @rationaleText</div>
+                                    }
+                                    if (!string.IsNullOrWhiteSpace(reserveAdvice))
+                                    {
+                                        <div class="alert alert-warning py-2 px-3 small mb-2">
+                                            <strong>Khuyến nghị dự trữ kho:</strong> @reserveAdvice
+                                        </div>
+                                    }
+
+                                    if (root.TryGetProperty("requiredEquipment", out var eqProp) && eqProp.ValueKind == JsonValueKind.Array && eqProp.GetArrayLength() > 0)
+                                    {
+                                        <div class="table-responsive mt-2 mb-2">
+                                            <table class="table table-sm table-bordered bg-white align-middle mb-0">
+                                                <thead class="table-light">
+                                                    <tr>
+                                                        <th>Thiết bị / Vật tư đề xuất</th>
+                                                        <th>Ưu tiên</th>
+                                                        <th class="text-end">Đề xuất</th>
+                                                        <th class="text-end">Khả dụng</th>
+                                                        <th class="text-end">Dự trữ kho</th>
+                                                        <th>Tình trạng</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach (var eq in eqProp.EnumerateArray())
+                                                    {
+                                                        var eqName = eq.TryGetProperty("name", out var n) ? n.GetString() : "";
+                                                        var eqPriority = eq.TryGetProperty("priority", out var p) ? p.GetString() : "";
+                                                        var eqQty = eq.TryGetProperty("recommendedQty", out var q) && q.TryGetInt32(out var qv) ? qv : 0;
+                                                        var eqUnit = eq.TryGetProperty("unit", out var u) ? u.GetString() : "";
+                                                        var eqAvail = eq.TryGetProperty("inStockQty", out var a) && a.TryGetInt32(out var av) ? av : 0;
+                                                        var eqRes = eq.TryGetProperty("safetyReserveQty", out var sr) && sr.TryGetInt32(out var srv) ? srv : 0;
+                                                        var eqStatus = eq.TryGetProperty("status", out var s) ? s.GetString() ?? "" : "";
+                                                        var eqReason = eq.TryGetProperty("reason", out var re) ? re.GetString() : "";
+                                                        var stBadge = eqStatus.Contains("Đủ")
+                                                            ? "bg-success"
+                                                            : eqStatus.Contains("dự trữ")
+                                                                ? "bg-warning text-dark"
+                                                                : eqStatus.Contains("Thiếu")
+                                                                    ? "bg-danger"
+                                                                    : "bg-secondary";
+                                                        <tr>
+                                                            <td>
+                                                                <strong>@eqName</strong>
+                                                                @if (!string.IsNullOrWhiteSpace(eqReason))
+                                                                {
+                                                                    <div class="small text-muted">@eqReason</div>
+                                                                }
+                                                            </td>
+                                                            <td><span class="badge bg-light text-dark border">@eqPriority</span></td>
+                                                            <td class="text-end fw-semibold">@eqQty @eqUnit</td>
+                                                            <td class="text-end">@eqAvail</td>
+                                                            <td class="text-end text-primary fw-semibold">@eqRes</td>
+                                                            <td><span class="badge @stBadge">@eqStatus</span></td>
+                                                        </tr>
+                                                    }
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    }
+
+                                    parsedDoc.Dispose();
                                 }
                                 else
                                 {
-                                    <div class="d-flex gap-2">
+                                    <pre class="small text-wrap mb-2">@log.SuggestedResultJson</pre>
+                                }
+
+                                @if (log.IsAcceptedByHuman.HasValue)
+                                {
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                        <span class="badge @(log.IsAcceptedByHuman.Value ? "bg-success" : "bg-secondary")">
+                                            @(log.IsAcceptedByHuman.Value ? "Đã áp dụng" : "Đã bỏ qua")
+                                        </span>
+                                        <small class="text-muted">@log.ReviewedByNavigation?.FullName</small>
+                                        @if (log.IsAcceptedByHuman.Value
+                                            && log.AdvisoryType == "DANGER_EQUIPMENT"
+                                            && r.Status is "PENDING_VERIFICATION" or "NEED_MORE_INFO" or "VERIFIED")
+                                        {
+                                            <form asp-controller="AiAdvisories" asp-action="ApplyEquipment" method="post" class="d-inline">
+                                                <input type="hidden" name="id" value="@log.AiLogId" />
+                                                <button class="btn btn-sm btn-outline-primary" type="submit">Bổ sung mặt hàng vào yêu cầu</button>
+                                            </form>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="d-flex gap-2 mt-2">
                                         <form asp-controller="AiAdvisories" asp-action="Review" method="post">
                                             <input type="hidden" name="id" value="@log.AiLogId" />
                                             <input type="hidden" name="accepted" value="true" />

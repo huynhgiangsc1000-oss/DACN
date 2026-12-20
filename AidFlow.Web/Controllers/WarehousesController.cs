@@ -39,7 +39,7 @@ public class WarehousesController : Controller
             var availableItemIds = warehouse.InventoryBatches
                 .Where(batch => (!batch.ExpiryDate.HasValue || batch.ExpiryDate.Value >= today)
                     && (batch.AvailableQty
-                        ?? batch.OnHandQty - batch.ReservedQty - batch.DamagedQty - batch.ExpiredQty) > 0)
+                        ?? batch.OnHandQty - batch.ReservedQty - batch.DamagedQty - batch.ExpiredQty - batch.SafetyReserveQty) > 0)
                 .Select(batch => batch.SupplyItemId)
                 .Distinct()
                 .Count();

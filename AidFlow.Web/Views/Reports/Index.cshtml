@@ -1,15 +1,18 @@
 @model AidFlow.Web.Models.ViewModels.ReportsDashboardViewModel
 @using System.Text.Json
+@using AidFlow.Web.Helpers
 @{
     ViewData["Title"] = "Báo cáo cứu trợ";
     var areaNames = Model.RequestsByArea.Select(r => r.AreaName).Distinct().ToList();
     var statuses = Model.RequestsByArea.Select(r => r.Status).Distinct().OrderBy(s => s).ToList();
+    var palette = new[] { "#0d6efd", "#198754", "#ffc107", "#6610f2", "#dc3545", "#0dcaf0", "#fd7e14" };
     var areaChart = new
     {
         labels = areaNames,
-        datasets = statuses.Select(status => new
+        datasets = statuses.Select((status, idx) => new
         {
-            label = status,
+            label = ReliefStatusHelper.GetStatusDisplay(status).Label,
+            backgroundColor = palette[idx % palette.Length],
             data = areaNames.Select(area => Model.RequestsByArea
                 .Where(r => r.AreaName == area && r.Status == status)
                 .Sum(r => r.RequestCount ?? 0)).ToList()
@@ -23,6 +26,7 @@
             new
             {
                 label = "Số lượng giao dịch",
+                backgroundColor = new[] { "#198754", "#0d6efd", "#dc3545", "#6c757d" },
                 data = new[]
                 {
                     Model.InventoryTransactions.Sum(r => r.TotalImported ?? 0),
@@ -35,8 +39,50 @@
     };
     var statusChart = new
     {
-        labels = Model.RequestStatuses.Select(s => s.Status),
-        datasets = new[] { new { label = "Yêu cầu", data = Model.RequestStatuses.Select(s => s.Count) } }
+        labels = Model.RequestStatuses.Select(s => ReliefStatusHelper.GetStatusDisplay(s.Status).Label),
+        datasets = new[]
+        {
+            new
+            {
+                label = "Yêu cầu",
+                backgroundColor = palette,
+                data = Model.RequestStatuses.Select(s => s.Count)
+            }
+        }
+    };
+    var inventoryStockChart = new
+    {
+        labels = Model.ItemStockSummary.Select(i => $"{i.ItemName} ({i.Unit})"),
+        datasets = new object[]
+        {
+            new
+            {
+                label = "Khả dụng",
+                backgroundColor = "rgba(25, 135, 84, 0.85)",
+                data = Model.ItemStockSummary.Select(i => i.Available)
+            },
+            new
+            {
+                label = "Dự trữ phòng thiếu",
+                backgroundColor = "rgba(102, 16, 242, 0.85)",
+                data = Model.ItemStockSummary.Select(i => i.SafetyReserve)
+            },
+            new
+            {
+                label = "Đã giữ chỗ",
+                backgroundColor = "rgba(255, 193, 7, 0.85)",
+                data = Model.ItemStockSummary.Select(i => i.Reserved)
+            },
+            new
+            {
+                label = "Ngưỡng tối thiểu",
+                type = "line",
+                borderColor = "#dc3545",
+                backgroundColor = "#dc3545",
+                borderWidth = 2,
+                data = Model.ItemStockSummary.Select(i => i.MinStockAlert)
+            }
+        }
     };
 }
 
@@ -45,27 +91,47 @@
         <h2 class="mb-1">Báo cáo &amp; thống kê</h2>
         <p class="text-muted mb-0">Số liệu tồn kho và giao dịch lấy từ dữ liệu đã ghi nhận (QĐ14).</p>
     </div>
-    <a asp-action="Map" class="btn btn-outline-primary">Xem bản đồ cứu trợ</a>
+    <a asp-action="Map" class="btn btn-outline-primary">Xem bản đồ Google Maps</a>
 </div>
 
 <div class="row g-3 mb-4">
-    <div class="col-md-4">
+    <div class="col-md-3">
         <div class="card h-100"><div class="card-body">
             <div class="text-muted">Tổng yêu cầu cứu trợ</div>
             <div class="fs-3 fw-bold">@Model.TotalRequests.ToString("N0")</div>
         </div></div>
     </div>
-    <div class="col-md-4">
+    <div class="col-md-3">
+        <div class="card h-100"><div class="card-body">
+            <div class="text-muted">Dự trữ phòng thiếu</div>
+            <div class="fs-3 fw-bold text-primary">@Model.TotalSafetyReserveUnits.ToString("N0")</div>
+        </div></div>
+    </div>
+    <div class="col-md-3">
         <div class="card h-100"><div class="card-body">
             <div class="text-muted">Biên bản đối soát đang mở</div>
             <div class="fs-3 fw-bold text-danger">@Model.OpenDiscrepancyCount.ToString("N0")</div>
         </div></div>
     </div>
-    <div class="col-md-4">
+    <div class="col-md-3">
         <div class="card h-100"><div class="card-body">
-            <div class="text-muted">Tỷ lệ đáp ứng trung bình theo mặt hàng</div>
-            <div class="fs-3 fw-bold text-primary">@Model.FulfillmentRate%</div>
+            <div class="text-muted">Tỷ lệ đáp ứng TB</div>
+            <div class="fs-3 fw-bold text-success">@Model.FulfillmentRate%</div>
         </div></div>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-semibold">Tồn kho khả dụng, dự trữ phòng thiếu &amp; ngưỡng tối thiểu theo mặt hàng</div>
+    <div class="card-body">
+        @if (Model.ItemStockSummary.Count == 0)
+        {
+            <p class="text-muted mb-0">Chưa có dữ liệu tồn kho.</p>
+        }
+        else
+        {
+            <div style="height: 280px;"><canvas id="inventoryStockChart" aria-label="Biểu đồ tồn kho và dự trữ phòng thiếu" role="img"></canvas></div>
+        }
     </div>
 </div>
 
@@ -84,7 +150,13 @@
     </div></div>
     <div class="col-lg-6"><div class="card h-100 shadow-sm">
         <div class="card-header bg-white fw-semibold">Tỷ lệ đáp ứng theo mặt hàng đã bàn giao</div>
-        <div class="card-body"><canvas id="fulfillmentChart" aria-label="Biểu đồ tỷ lệ đáp ứng mặt hàng" role="img"></canvas></div>
+        <div class="card-body">
+            @if (Model.FulfillmentByItem.Count == 0)
+            {
+                <p class="text-muted mb-2 small">Chưa có đơn giao hàng nào được xác nhận bàn giao để tính tỷ lệ đáp ứng.</p>
+            }
+            <canvas id="fulfillmentChart" aria-label="Biểu đồ tỷ lệ đáp ứng mặt hàng" role="img"></canvas>
+        </div>
     </div></div>
     <div class="col-lg-6"><div class="card h-100 shadow-sm">
         <div class="card-header bg-white fw-semibold">Biên bản đối soát theo loại</div>
@@ -112,45 +184,55 @@
 <div class="card shadow-sm mb-4">
     <div class="card-header bg-white fw-semibold">Tồn kho khả dụng theo kho</div>
     <div class="table-responsive"><table class="table table-sm table-hover mb-0">
-        <thead class="table-light"><tr><th>Kho</th><th>Mặt hàng</th><th class="text-end">Thực tồn</th><th class="text-end">Giữ chỗ</th><th class="text-end">Hỏng</th><th class="text-end">Hết hạn</th><th class="text-end">Khả dụng</th></tr></thead>
+        <thead class="table-light"><tr><th>Kho</th><th>Mặt hàng</th><th class="text-end">Thực tồn</th><th class="text-end">Giữ chỗ</th><th class="text-end">Dự trữ phòng thiếu</th><th class="text-end">Hỏng</th><th class="text-end">Hết hạn</th><th class="text-end">Khả dụng</th></tr></thead>
         <tbody>
         @foreach (var row in Model.AvailableInventory)
         {
-            <tr><td>@row.WarehouseName</td><td>@row.ItemName (@row.Unit)</td><td class="text-end">@(row.TotalOnHand ?? 0)</td><td class="text-end">@(row.TotalReserved ?? 0)</td><td class="text-end">@(row.TotalDamaged ?? 0)</td><td class="text-end">@(row.TotalExpired ?? 0)</td><td class="text-end fw-bold">@(row.TotalAvailable ?? 0)</td></tr>
+            <tr><td>@row.WarehouseName</td><td>@row.ItemName (@row.Unit)</td><td class="text-end">@(row.TotalOnHand ?? 0)</td><td class="text-end">@(row.TotalReserved ?? 0)</td><td class="text-end fw-semibold text-primary">@(row.TotalSafetyReserve ?? 0)</td><td class="text-end">@(row.TotalDamaged ?? 0)</td><td class="text-end">@(row.TotalExpired ?? 0)</td><td class="text-end fw-bold text-success">@(row.TotalAvailable ?? 0)</td></tr>
         }
         </tbody>
     </table></div>
 </div>
 
 @section Scripts {
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script>
-        new Chart(document.getElementById("areaChart"), {
-            type: "bar",
-            data: @Html.Raw(JsonSerializer.Serialize(areaChart)),
-            options: { responsive: true, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } } }
-        });
-        new Chart(document.getElementById("transactionChart"), {
-            type: "bar",
-            data: @Html.Raw(JsonSerializer.Serialize(transactionChart)),
-            options: { responsive: true, scales: { y: { beginAtZero: true } } }
-        });
-        new Chart(document.getElementById("statusChart"), {
-            type: "doughnut",
-            data: @Html.Raw(JsonSerializer.Serialize(statusChart)),
-            options: { responsive: true }
-        });
-        new Chart(document.getElementById("fulfillmentChart"), {
-            type: "bar",
-            data: {
-                labels: @Html.Raw(JsonSerializer.Serialize(Model.FulfillmentByItem.Select(i => $"{i.ItemName} ({i.Unit})"))),
-                datasets: [{
-                    label: "Đáp ứng (%)",
-                    data: @Html.Raw(JsonSerializer.Serialize(Model.FulfillmentByItem.Select(i => i.FulfillmentRate))),
-                    backgroundColor: "#198754"
-                }]
-            },
-            options: { responsive: true, scales: { y: { beginAtZero: true } } }
-        });
+        if (window.Chart) {
+            const invCanvas = document.getElementById("inventoryStockChart");
+            if (invCanvas) {
+                new Chart(invCanvas, {
+                    type: "bar",
+                    data: @Html.Raw(JsonSerializer.Serialize(inventoryStockChart)),
+                    options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } } }
+                });
+            }
+            new Chart(document.getElementById("areaChart"), {
+                type: "bar",
+                data: @Html.Raw(JsonSerializer.Serialize(areaChart)),
+                options: { responsive: true, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } } }
+            });
+            new Chart(document.getElementById("transactionChart"), {
+                type: "bar",
+                data: @Html.Raw(JsonSerializer.Serialize(transactionChart)),
+                options: { responsive: true, scales: { y: { beginAtZero: true } } }
+            });
+            new Chart(document.getElementById("statusChart"), {
+                type: "doughnut",
+                data: @Html.Raw(JsonSerializer.Serialize(statusChart)),
+                options: { responsive: true }
+            });
+            new Chart(document.getElementById("fulfillmentChart"), {
+                type: "bar",
+                data: {
+                    labels: @Html.Raw(JsonSerializer.Serialize(Model.FulfillmentByItem.Select(i => $"{i.ItemName} ({i.Unit})"))),
+                    datasets: [{
+                        label: "Đáp ứng (%)",
+                        data: @Html.Raw(JsonSerializer.Serialize(Model.FulfillmentByItem.Select(i => i.FulfillmentRate))),
+                        backgroundColor: "#198754"
+                    }]
+                },
+                options: { responsive: true, scales: { y: { beginAtZero: true, max: 100 } } }
+            });
+        }
     </script>
 }
